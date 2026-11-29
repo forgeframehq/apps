@@ -88,3 +88,10 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 - **A value that rounds to 0.00% should not be coloured.** Floating-point leftovers showed "-$0.00" in red on a portfolio that had not moved.
 - **Rewards shape behaviour.** Badges and levels pay for learning and diversifying, not for the number of trades, so the game does not teach children to trade often.
 - **`wrangler dev` outlives a plain `kill`.** It starts `workerd` children, so killing the shell job left a server on the port and the next test run talked to the old one and failed everywhere. Start it with `setsid` and kill the process group, refuse to start if the port already answers, and wait for `/api/health` instead of sleeping.
+
+## 2026-11-29 — Vanta Files (Fire TV file explorer)
+
+- **Fire TV's installer fails on updates when the APK comes from Downloader or Send Files To TV** ("App not installed", no reason), even with the same signature and a higher versionCode. `adb install -r` of the same file works. Vanta Files installs through a `PackageInstaller` session instead and shows `EXTRA_STATUS_MESSAGE`, so the real reason is visible.
+- **Fire OS has no "All files access" settings screen.** Target SDK 29 with `requestLegacyExternalStorage` and the normal storage permission instead of `MANAGE_EXTERNAL_STORAGE`.
+- **Neither Google's Maven nor Maven Central is reachable from the session**, so Java cannot be compile-checked against `android.jar` here. Syntax is checked with `javalang`, and the workflow publishes compiler output to the `vanta-files-errors` release, because action artifacts cannot be downloaded from the session.
+- **Fire TV home tiles use the manifest `android:banner`** (320×180 xhdpi). A square logo in the middle of a banner shows up as a small icon in a grey tile. Draw the banner full-bleed.

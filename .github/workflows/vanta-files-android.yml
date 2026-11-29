@@ -1,0 +1,52 @@
+name: Vanta Files - Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['vanta-files/app/**', '.github/workflows/vanta-files-android.yml']
+
+permissions:
+  contents: write  # lets the job attach the APK (or the build errors) to a release
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: vanta-files/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - name: Attach the APK to the "vanta-files-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/VantaFiles.apk"
+          gh release view vanta-files-latest >/dev/null 2>&1 || gh release create vanta-files-latest --target "$GITHUB_SHA" --title "Vanta Files (latest build)" --notes "File explorer for Fire TV and Android TV. Download VantaFiles.apk."
+          gh release edit vanta-files-latest --notes "File explorer for Fire TV and Android TV. Build ${{ github.run_number }} from ${GITHUB_SHA::7}. Download VantaFiles.apk."
+          gh release upload vanta-files-latest "$RUNNER_TEMP/VantaFiles.apk" --clobber
+      # Action artifacts cannot be downloaded from a Claude session, so failed-build output goes on a release too.
+      - name: Publish the build errors
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -E "error:|e: |FAILURE|What went wrong|\.java:[0-9]+" -A3 "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/build-error.txt" || true
+          tail -80 "$RUNNER_TEMP/build.log" >> "$RUNNER_TEMP/build-error.txt"
+          echo "run ${{ github.run_number }} ${GITHUB_SHA::7}" >> "$RUNNER_TEMP/build-error.txt"
+          gh release view vanta-files-errors >/dev/null 2>&1 || gh release create vanta-files-errors --target "$GITHUB_SHA" --prerelease --title "Vanta Files build errors" --notes "Output of the last failed build."
+          gh release upload vanta-files-errors "$RUNNER_TEMP/build-error.txt" --clobber

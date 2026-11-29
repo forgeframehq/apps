@@ -1,0 +1,69 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vanta Files</title>
+<style>
+body{background:#000;color:#e8ecf0;font-family:system-ui,sans-serif;margin:0 auto;padding:18px;max-width:620px}
+h1{font-size:22px;margin:6px 0 2px}h2{font-size:16px;margin:26px 0 8px;color:#c2a6ff}p{color:#a9a3b8;margin:4px 0 14px}
+input[type=tel]{width:100%;box-sizing:border-box;padding:14px;border-radius:12px;border:1px solid #2a2438;background:#0e0c14;color:#fff;font-size:20px;letter-spacing:4px}
+.drop{display:block;margin-top:12px;padding:26px 14px;border:2px dashed #8b3dff;border-radius:14px;text-align:center;color:#c2a6ff;font-weight:600}
+.drop input{display:none}
+.row{display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:#14111c;margin:8px 0}
+.row .n{flex:1;word-break:break-all}.row .s{color:#a9a3b8;font-size:13px;white-space:nowrap}
+.bar{height:6px;border-radius:3px;background:#2a2438;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#8b3dff}
+a.dl{color:#c2a6ff;text-decoration:none;font-weight:600}
+.err{color:#ff8fa3}.ok{color:#5be3a0}
+</style></head><body>
+<h1>Vanta Files</h1>
+<p>Send files to your TV, or take files from its Download folder.</p>
+<input id="code" type="tel" maxlength="4" placeholder="Code shown on the TV" autocomplete="off">
+<label class="drop">Choose files to send to the TV<input id="pick" type="file" multiple></label>
+<div id="queue"></div>
+<h2>On the TV (Download folder)</h2>
+<div id="files"><p>Enter the code to see the files.</p></div>
+<script>
+const $ = s => document.querySelector(s);
+const codeBox = $('#code');
+codeBox.value = localStorage.getItem('vf-code') || '';
+const code = () => codeBox.value.trim();
+codeBox.addEventListener('input', () => { localStorage.setItem('vf-code', code()); if (code().length === 4) list(); });
+function size(b){ if(b<1024)return b+' B'; const k=b/1024; if(k<1024)return k.toFixed(0)+' KB'; const m=k/1024; if(m<1024)return m.toFixed(1)+' MB'; return (m/1024).toFixed(2)+' GB'; }
+function esc(s){ return s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+async function list(){
+  const box = $('#files');
+  try {
+    const r = await fetch('/list?code=' + encodeURIComponent(code()));
+    if (r.status === 403) { box.innerHTML = '<p class="err">That code does not match the one on the TV.</p>'; return; }
+    const files = await r.json();
+    if (!files.length) { box.innerHTML = '<p>The Download folder is empty.</p>'; return; }
+    box.innerHTML = files.map(f => '<div class="row"><span class="n">' + esc(f.name) + '</span><span class="s">' + size(f.size) +
+      '</span><a class="dl" href="/file?code=' + encodeURIComponent(code()) + '&name=' + encodeURIComponent(f.name) + '">Get</a></div>').join('');
+  } catch (e) { box.innerHTML = '<p class="err">The TV did not answer. Is the Send from phone screen still open?</p>'; }
+}
+function send(file){
+  return new Promise(done => {
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = '<div class="n">' + esc(file.name) + '<div class="bar"><i></i></div></div><span class="s">' + size(file.size) + '</span>';
+    $('#queue').appendChild(row);
+    const bar = row.querySelector('i'), status = row.querySelector('.s');
+    const x = new XMLHttpRequest();
+    x.open('PUT', '/upload?code=' + encodeURIComponent(code()) + '&name=' + encodeURIComponent(file.name));
+    x.upload.onprogress = e => { if (e.lengthComputable) bar.style.width = (100 * e.loaded / e.total) + '%'; };
+    x.onload = () => {
+      if (x.status === 200) { status.textContent = 'Sent'; status.className = 's ok'; bar.style.width = '100%'; }
+      else if (x.status === 403) { status.textContent = 'Wrong code'; status.className = 's err'; }
+      else { status.textContent = 'Failed'; status.className = 's err'; }
+      done();
+    };
+    x.onerror = () => { status.textContent = 'Failed'; status.className = 's err'; done(); };
+    x.send(file);
+  });
+}
+$('#pick').addEventListener('change', async e => {
+  if (code().length !== 4) { alert('Enter the 4-digit code shown on the TV first.'); e.target.value = ''; return; }
+  for (const f of e.target.files) await send(f);
+  e.target.value = '';
+  list();
+});
+if (code().length === 4) list();
+</script>
+</body></html>
