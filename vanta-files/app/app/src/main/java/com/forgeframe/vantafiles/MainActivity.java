@@ -2,12 +2,10 @@ package com.forgeframe.vantafiles;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
@@ -25,22 +23,16 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.text.InputType;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.inputmethod.EditorInfo;
-import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -147,9 +139,11 @@ public final class MainActivity extends Activity {
     private ListView rail, list;
     private RailAdapter railAdapter;
     private RowAdapter adapter;
-    private TextView title, crumb, hint, empty, phoneAddress, phoneCode, phoneLog;
+    private TextView title, crumb, hint, empty, phoneAddress, phoneCode, phoneLog, incoming;
+    private android.net.nsd.NsdManager.RegistrationListener announce;
     private LinearLayout actions, phonePanel;
     private Button phoneInstall;
+    private Overlay overlay;
 
     private final BroadcastReceiver drivesChanged = new BroadcastReceiver() {
         @Override
@@ -219,6 +213,19 @@ public final class MainActivity extends Activity {
         ready = true;
         reloadSections();
         openSection(0);
+        startServer();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (ready) startServer();
+    }
+
+    @Override
+    protected void onStop() {
+        stopServer();
+        super.onStop();
     }
 
     private void showPermissionHelp() {
@@ -294,15 +301,34 @@ public final class MainActivity extends Activity {
         content.addView(phonePanel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         right.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
+        incoming = Ui.line(this, "", 14, Ui.TEXT, true);
+        incoming.setBackground(Ui.round(this, Ui.TILE_FOCUS, Ui.ACCENT, 10, 1));
+        incoming.setPadding(dp(14), dp(8), dp(14), dp(8));
+        incoming.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ilp.setMargins(0, dp(8), 0, 0);
+        right.addView(incoming, ilp);
         hint = Ui.line(this, "OK to open   ·   Hold OK or press Menu for options   ·   Back to go up", 12, Ui.DIM, false);
         hint.setPadding(0, dp(8), 0, 0);
         right.addView(hint);
         rootView.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        setContentView(rootView);
+        FrameLayout host = new FrameLayout(this);
+        host.setBackgroundColor(Ui.BG);
+        host.addView(rootView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay = new Overlay(this, host, rootView);
+        setContentView(host);
     }
 
+    /** The focus box is drawn only on the list the remote is in, so it is always clear which side is active. */
     private void styleList(ListView l) {
-        l.setSelector(Ui.listSelector(this));
+        final Drawable on = Ui.listSelector(this);
+        final Drawable off = new ColorDrawable(0x00000000);
+        l.setSelector(off);
+        l.setOnFocusChangeListener((v, has) -> {
+            l.setSelector(has ? on : off);
+            l.invalidate();
+            if (railAdapter != null) ui.post(railAdapter::notifyDataSetChanged);
+        });
         l.setDrawSelectorOnTop(false);
         l.setDivider(new ColorDrawable(0x00000000));
         l.setDividerHeight(dp(4));
@@ -316,7 +342,10 @@ public final class MainActivity extends Activity {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setPadding(dp(8), dp(8), dp(8), dp(8));
-        p.addView(Ui.text(this, "On a phone or computer on the same Wi-Fi, open this address in the browser:", 16, Ui.DIM, false));
+        TextView app = Ui.text(this, "Easiest: the Vanta Send app on your phone finds this TV by itself. Choose this TV, enter the code once, then send from the app or from Share in your Gallery or Files.", 16, Ui.TEXT, false);
+        app.setPadding(0, 0, 0, dp(14));
+        p.addView(app);
+        p.addView(Ui.text(this, "Or, on any phone or computer on the same Wi-Fi, open this address in the browser:", 16, Ui.DIM, false));
         phoneAddress = Ui.text(this, "", 34, Ui.TEXT, true);
         phoneAddress.setPadding(0, dp(8), 0, dp(8));
         p.addView(phoneAddress);
@@ -325,7 +354,7 @@ public final class MainActivity extends Activity {
         phoneCode.setLetterSpacing(0.3f);
         phoneCode.setPadding(0, dp(4), 0, dp(12));
         p.addView(phoneCode);
-        p.addView(Ui.text(this, "Files you send are saved in the Download folder. From the page you can also take files off the TV.", 14, Ui.DIM, false));
+        p.addView(Ui.text(this, "Files you send are saved in the Download folder. The code stays the same, so your phone only asks once. Vanta Files receives whenever it is open.", 14, Ui.DIM, false));
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setPadding(0, dp(14), 0, dp(10));
@@ -335,6 +364,12 @@ public final class MainActivity extends Activity {
         phoneInstall.setVisibility(View.GONE);
         buttons.addView(phoneInstall, gap());
         buttons.addView(Ui.button(this, "Open Download folder", v -> openDownloads()), gap());
+        buttons.addView(Ui.button(this, "New code", v -> overlay.confirm("Make a new code?", "Phones that already know the old code will ask for the new one.", "New code", false, () -> {
+            getSharedPreferences("vf", MODE_PRIVATE).edit().putString("code", newCode()).apply();
+            stopServer();
+            startServer();
+            showPhone();
+        })), gap());
         p.addView(buttons);
         phoneLog = Ui.text(this, "", 14, Ui.TEXT, false);
         ScrollView s = new ScrollView(this);
@@ -383,10 +418,10 @@ public final class MainActivity extends Activity {
             sections.add(new Section(S_DRIVE, d.name, TypeIcon.drive(d.removable), d));
         }
         sections.add(new Section(S_DOWNLOADS, "Downloads", TypeIcon.folder(), null));
-        sections.add(new Section(S_APKS, "APK files", new TypeIcon(TypeIcon.PAGE, "APK", 0xFF3DDC84), null));
-        sections.add(new Section(S_APPS, "Apps", new TypeIcon(TypeIcon.PAGE, "APP", Ui.ACCENT), null));
-        sections.add(new Section(S_PHONE, "Send from phone", new TypeIcon(TypeIcon.PAGE, "WEB", 0xFF2EC4FF), null));
-        sections.add(new Section(S_CLEAN, "Clean up", new TypeIcon(TypeIcon.PAGE, "FREE", 0xFFFFB020), null));
+        sections.add(new Section(S_APKS, "APK files", new TypeIcon(TypeIcon.GLYPH, "APK", 0xFF3DDC84), null));
+        sections.add(new Section(S_APPS, "Apps", new TypeIcon(TypeIcon.GLYPH, "APP", Ui.ACCENT_SOFT), null));
+        sections.add(new Section(S_PHONE, "Send from phone", new TypeIcon(TypeIcon.GLYPH, "WEB", 0xFF2EC4FF), null));
+        sections.add(new Section(S_CLEAN, "Clean up", new TypeIcon(TypeIcon.GLYPH, "FREE", 0xFFFFB020), null));
         railAdapter.notifyDataSetChanged();
         if (keep != null) {
             boolean found = false;
@@ -406,7 +441,6 @@ public final class MainActivity extends Activity {
     private void openSection(int pos) {
         if (pos < 0 || pos >= sections.size()) return;
         Section s = sections.get(pos);
-        if (section != null && section.kind == S_PHONE && s.kind != S_PHONE) stopServer();
         section = s;
         marked.clear();
         railAdapter.notifyDataSetChanged();
@@ -440,10 +474,15 @@ public final class MainActivity extends Activity {
         //noinspection ResultOfMethodCallIgnored
         d.mkdirs();
         selectRail(S_DOWNLOADS);
-        stopServer();
         root = d;
         openDir(d, null);
         list.requestFocus();
+    }
+
+    private void focusRail() {
+        int i = sections.indexOf(section);
+        rail.requestFocus();
+        if (i >= 0) rail.setSelection(i);
     }
 
     private void selectRail(int kind) {
@@ -467,7 +506,6 @@ public final class MainActivity extends Activity {
     private void showInFolder(File f) {
         Section s = driveFor(f);
         if (s == null) return;
-        stopServer();
         section = s;
         root = s.drive.root;
         railAdapter.notifyDataSetChanged();
@@ -739,24 +777,19 @@ public final class MainActivity extends Activity {
 
     private void confirmDelete(List<File> files) {
         String what = files.size() == 1 ? "\"" + files.get(0).getName() + "\"" : files.size() + " items";
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Delete " + what + "?")
-                .setMessage("This cannot be undone.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete", (d, w) -> runTask("Deleting", p -> {
-                    int i = 0;
-                    for (File f : files) {
-                        if (!Tools.delete(f)) throw new IOException("Could not delete " + f.getName() + ". The TV may not allow changes on this drive.");
-                        if (!p.step(++i, files.size(), f.getName())) throw new Tools.Cancelled();
-                    }
-                }, () -> {
-                    marked.removeAll(files);
-                    clip.removeAll(files);
-                    toast("Deleted.");
-                    refresh();
-                    if (mode.equals(M_APKS)) loadApks();
-                }))
-                .show();
+        overlay.confirm("Delete " + what + "?", "This cannot be undone.", "Delete", true, () -> runTask("Deleting", p -> {
+            int i = 0;
+            for (File f : files) {
+                if (!Tools.delete(f)) throw new IOException("Could not delete " + f.getName() + ". The TV may not allow changes on this drive.");
+                if (!p.step(++i, files.size(), f.getName())) throw new Tools.Cancelled();
+            }
+        }, () -> {
+            marked.removeAll(files);
+            clip.removeAll(files);
+            toast("Deleted.");
+            refresh();
+            if (mode.equals(M_APKS)) loadApks();
+        }));
     }
 
     private void rename(File f) {
@@ -936,31 +969,24 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 String verb = a.isUpdate() ? "Update" : a.installed() ? "Reinstall" : "Install";
-                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                        .setTitle(a.label)
-                        .setMessage("Version " + a.version + "\n" + a.status() + "\n\n" + f.getName() + "  (" + Ui.size(f.length()) + ")"
-                                + (a.installed() ? "\n\nInstalling over the existing app keeps its settings and data." : ""))
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton(verb, (d, w) -> startInstall(f))
-                        .show();
+                overlay.confirm(a.label + "  " + a.version, a.status() + "\n\n" + f.getName() + "  (" + Ui.size(f.length()) + ")"
+                                + (a.installed() ? "\n\nInstalling over the existing app keeps its settings and data." : ""),
+                        verb, false, () -> startInstall(f));
             });
         });
     }
 
     private void startInstall(File f) {
         if (!Installer.allowed(this)) {
-            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle("Allow Vanta Files to install apps")
-                    .setMessage("The TV needs your permission once.\n\nOn Fire TV: Settings  ›  My Fire TV  ›  Developer options  ›  Install unknown apps  ›  Vanta Files  ›  On.\n\nThen come back and choose Install again.")
-                    .setNegativeButton("Later", null)
-                    .setPositiveButton("Open settings", (d, w) -> {
+            overlay.confirm("Allow Vanta Files to install apps",
+                    "The TV needs your permission once.\n\nOn Fire TV: Settings  ›  My Fire TV  ›  Developer options  ›  Install unknown apps  ›  Vanta Files  ›  On.\n\nThen come back and choose Install again.",
+                    "Open settings", false, () -> {
                         try {
                             startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
                         } catch (RuntimeException e) {
                             openAppSettings(getPackageName());
                         }
-                    })
-                    .show();
+                    });
             return;
         }
         installing = f;
@@ -984,17 +1010,13 @@ public final class MainActivity extends Activity {
                 return;
             }
             if (f != null && f.exists()) {
-                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                        .setTitle("Installed")
-                        .setMessage("Delete " + f.getName() + " to free " + Ui.size(f.length()) + "?")
-                        .setNegativeButton("Keep it", null)
-                        .setPositiveButton("Delete file", (d, w) -> {
+                overlay.choose("Installed", "Delete " + f.getName() + " to free " + Ui.size(f.length()) + "?",
+                        new String[]{"Delete the APK file", "Keep it"}, new Runnable[]{() -> {
                             //noinspection ResultOfMethodCallIgnored
                             f.delete();
                             refresh();
                             if (mode.equals(M_APKS)) loadApks();
-                        })
-                        .show();
+                        }, null}, -1, 0);
             } else {
                 toast("Installed.");
             }
@@ -1203,52 +1225,127 @@ public final class MainActivity extends Activity {
         mode = M_PHONE;
         title.setText("Send from phone");
         crumb.setText("Move files between your phone and this TV over Wi-Fi");
-        hint.setText("Keep this screen open while sending   ·   Back to leave");
+        hint.setText("Vanta Files receives on any screen while it is open   ·   Back to leave");
         setActions();
         rows.clear();
         adapter.notifyDataSetChanged();
         list.setVisibility(View.GONE);
         setEmpty(null);
         phonePanel.setVisibility(View.VISIBLE);
+        if (server == null) startServer();
         if (server == null) {
-            File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            server = new PhoneServer(this, downloads, readPage(), new PhoneServer.Listener() {
-                @Override
-                public void onReceived(File file) {
-                    ui.post(() -> received(file));
-                }
-
-                @Override
-                public void onLog(String line) {
-                    ui.post(() -> log(line));
-                }
-            });
-            try {
-                server.start();
-            } catch (IOException e) {
-                server = null;
-                phoneAddress.setText("Could not start");
-                phoneCode.setText("");
-                log("The TV could not open a connection for your phone: " + e.getMessage());
-                return;
-            }
-            phoneLog.setText("");
-            log("Waiting for your phone …");
+            phoneAddress.setText("Could not start");
+            phoneCode.setText("");
+        } else {
+            phoneAddress.setText(server.address());
+            phoneCode.setText(server.code);
         }
-        phoneAddress.setText(server.address());
-        phoneCode.setText(server.code);
         View focus = phoneInstall.getVisibility() == View.VISIBLE ? phoneInstall : ((ViewGroup) phoneInstall.getParent()).getChildAt(1);
         focus.requestFocus();
     }
 
+    private static String newCode() {
+        return String.format(Locale.US, "%04d", new java.security.SecureRandom().nextInt(10000));
+    }
+
+    private String code() {
+        android.content.SharedPreferences prefs = getSharedPreferences("vf", MODE_PRIVATE);
+        String c = prefs.getString("code", null);
+        if (c == null) {
+            c = newCode();
+            prefs.edit().putString("code", c).apply();
+        }
+        return c;
+    }
+
+    private String tvName() {
+        String n = null;
+        try {
+            n = Settings.Global.getString(getContentResolver(), "device_name");
+        } catch (RuntimeException ignored) {
+        }
+        return n == null || n.trim().isEmpty() ? Build.MODEL : n.trim();
+    }
+
+    /** Runs while the app is open, so a phone can send at any time, not only from the phone screen. */
+    private void startServer() {
+        if (server != null) return;
+        File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        server = new PhoneServer(this, downloads, readPage(), code(), tvName(), new PhoneServer.Listener() {
+            @Override
+            public void onReceived(File file) {
+                ui.post(() -> received(file));
+            }
+
+            @Override
+            public void onLog(String line) {
+                ui.post(() -> log(line));
+            }
+
+            @Override
+            public void onProgress(String name, long done, long total) {
+                ui.post(() -> {
+                    incoming.setText("Receiving " + name + " from phone   " + (total > 0 ? done * 100 / total + "%" : Ui.size(done)));
+                    incoming.setVisibility(View.VISIBLE);
+                });
+            }
+        });
+        try {
+            server.start();
+        } catch (IOException e) {
+            server = null;
+            log("The TV could not open a connection for your phone: " + e.getMessage());
+            return;
+        }
+        if (phoneLog.getText().length() == 0) log("Waiting for your phone …");
+        announce(server.port);
+    }
+
+    /** Tells phones on the Wi-Fi that Vanta Files is here (network service discovery), so Vanta Send can list it. */
+    private void announce(int port) {
+        try {
+            android.net.nsd.NsdServiceInfo info = new android.net.nsd.NsdServiceInfo();
+            info.setServiceName(tvName());
+            info.setServiceType("_vantafiles._tcp");
+            info.setPort(port);
+            android.net.nsd.NsdManager nsd = (android.net.nsd.NsdManager) getSystemService(Context.NSD_SERVICE);
+            announce = new android.net.nsd.NsdManager.RegistrationListener() {
+                @Override
+                public void onRegistrationFailed(android.net.nsd.NsdServiceInfo i, int err) {
+                    ui.post(() -> log("Phones will need the address (announcing failed, " + err + ")."));
+                }
+
+                @Override
+                public void onUnregistrationFailed(android.net.nsd.NsdServiceInfo i, int err) {
+                }
+
+                @Override
+                public void onServiceRegistered(android.net.nsd.NsdServiceInfo i) {
+                }
+
+                @Override
+                public void onServiceUnregistered(android.net.nsd.NsdServiceInfo i) {
+                }
+            };
+            nsd.registerService(info, android.net.nsd.NsdManager.PROTOCOL_DNS_SD, announce);
+        } catch (RuntimeException e) {
+            announce = null;
+        }
+    }
+
     private void received(File f) {
+        incoming.setVisibility(View.GONE);
         log("Received " + f.getName() + "  (" + Ui.size(f.length()) + ")");
         lastReceived = f;
         boolean apk = Tools.kind(f) == Tools.APK;
         phoneInstall.setVisibility(apk ? View.VISIBLE : View.GONE);
-        if (apk && mode.equals(M_PHONE)) {
-            phoneInstall.requestFocus();
-            askInstall(f);
+        if (mode.equals(M_FILES) && dir != null && dir.equals(f.getParentFile())) refresh();
+        if (apk) {
+            overlay.choose("Received from your phone", f.getName() + "  (" + Ui.size(f.length()) + ")",
+                    new String[]{"Install", "Show in Download", "Later"},
+                    new Runnable[]{() -> askInstall(f), () -> showInFolder(f), null}, -1, 0);
+        } else {
+            toast("Received " + f.getName() + ". It is in the Download folder.");
         }
     }
 
@@ -1270,10 +1367,18 @@ public final class MainActivity extends Activity {
     }
 
     private void stopServer() {
+        if (announce != null) {
+            try {
+                ((android.net.nsd.NsdManager) getSystemService(Context.NSD_SERVICE)).unregisterService(announce);
+            } catch (RuntimeException ignored) {
+            }
+            announce = null;
+        }
         if (server != null) {
             server.stop();
             server = null;
         }
+        if (incoming != null) incoming.setVisibility(View.GONE);
     }
 
     // ---------------------------------------------------------------- clean up
@@ -1363,18 +1468,13 @@ public final class MainActivity extends Activity {
                     StringBuilder names = new StringBuilder();
                     for (int i = 0; i < empties.size() && i < 12; i++) names.append("\n").append(empties.get(i).getName());
                     if (empties.size() > 12) names.append("\n… and ").append(empties.size() - 12).append(" more");
-                    new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                            .setTitle("Delete " + empties.size() + " empty folders?")
-                            .setMessage(names.toString().trim())
-                            .setNegativeButton("Cancel", null)
-                            .setPositiveButton("Delete", (d, w) -> runTask("Deleting", p -> {
-                                int i = 0;
-                                for (File f : empties) {
-                                    Tools.delete(f);
-                                    p.step(++i, empties.size(), f.getName());
-                                }
-                            }, this::loadClean))
-                            .show();
+                    overlay.confirm("Delete " + empties.size() + " empty folders?", names.toString().trim(), "Delete", true, () -> runTask("Deleting", p -> {
+                        int i = 0;
+                        for (File f : empties) {
+                            Tools.delete(f);
+                            p.step(++i, empties.size(), f.getName());
+                        }
+                    }, this::loadClean));
                 });
             });
         } else if (C_THUMBS.equals(data)) {
@@ -1442,6 +1542,10 @@ public final class MainActivity extends Activity {
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_MENU) {
+            if (overlay.showing()) {
+                overlay.back();
+                return true;
+            }
             if (list.hasFocus() && list.getSelectedItemPosition() >= 0) {
                 onRowMenu(list.getSelectedItemPosition());
             } else if (mode.equals(M_FILES) && dir != null) {
@@ -1469,6 +1573,7 @@ public final class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (overlay.back()) return;
         if (rail.hasFocus()) {
             super.onBackPressed();
             return;
@@ -1479,7 +1584,7 @@ public final class MainActivity extends Activity {
             list.requestFocus();
             return;
         }
-        rail.requestFocus();
+        focusRail();
     }
 
     // ---------------------------------------------------------------- small helpers
@@ -1491,30 +1596,13 @@ public final class MainActivity extends Activity {
     /** Runs a slow job on the worker thread with a progress box and a Cancel button. */
     private void runTask(String what, Task task, Runnable done) {
         AtomicBoolean cancel = new AtomicBoolean(false);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(24), dp(16), dp(24), dp(8));
-        TextView label = Ui.line(this, what + " …", 15, Ui.TEXT, false);
-        box.addView(label);
-        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);
-        bar.setPadding(0, dp(12), 0, 0);
-        box.addView(bar);
-        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(what)
-                .setView(box)
-                .setCancelable(false)
-                .setNegativeButton("Cancel", (d, w) -> cancel.set(true))
-                .show();
+        Overlay.Progress dialog = overlay.progress(what, () -> cancel.set(true));
         work.execute(() -> {
             String error = null;
             boolean cancelled = false;
             try {
                 task.run((doneBytes, total, name) -> {
-                    ui.post(() -> {
-                        bar.setProgress(total <= 0 ? 0 : (int) (doneBytes * 1000 / total));
-                        label.setText(name);
-                    });
+                    ui.post(() -> dialog.update(name, total <= 0 ? 0 : (int) (doneBytes * 1000 / total)));
                     return !cancel.get();
                 });
             } catch (Tools.Cancelled e) {
@@ -1525,10 +1613,7 @@ public final class MainActivity extends Activity {
             final String err = error;
             final boolean wasCancelled = cancelled;
             ui.post(() -> {
-                try {
-                    dialog.dismiss();
-                } catch (RuntimeException ignored) {
-                }
+                dialog.close();
                 if (err != null) {
                     message("Something went wrong", err);
                     refresh();
@@ -1547,48 +1632,15 @@ public final class MainActivity extends Activity {
     }
 
     private void ask(String heading, String start, Answer answer) {
-        EditText input = new EditText(this);
-        input.setText(start);
-        input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT);
-        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        input.setTextColor(Ui.TEXT);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        int dot = start.lastIndexOf('.');
-        input.setSelection(0, dot > 0 ? dot : start.length());
-        FrameLayout pad = new FrameLayout(this);
-        pad.setPadding(dp(22), dp(8), dp(22), 0);
-        pad.addView(input);
-        AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(heading)
-                .setView(pad)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("OK", (dialog, w) -> answer.got(input.getText().toString()))
-                .create();
-        input.setOnEditorActionListener((v, action, ev) -> {
-            if (action == EditorInfo.IME_ACTION_DONE) {
-                d.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
-                return true;
-            }
-            return false;
-        });
-        d.show();
-        input.requestFocus();
+        overlay.ask(heading, start, answer::got);
     }
 
     private void menu(String heading, List<String> labels, List<Runnable> runs) {
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(heading)
-                .setItems(labels.toArray(new String[0]), (d, which) -> runs.get(which).run())
-                .show();
+        overlay.menu(heading, labels.toArray(new String[0]), runs.toArray(new Runnable[0]));
     }
 
     private void message(String heading, String text) {
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(heading)
-                .setMessage(text)
-                .setPositiveButton("OK", null)
-                .show();
+        overlay.message(heading, text);
     }
 
     private void toast(String text) {
@@ -1635,7 +1687,12 @@ public final class MainActivity extends Activity {
                 row = new LinearLayout(MainActivity.this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(10), dp(9), dp(10), dp(9));
+                row.setPadding(0, dp(9), dp(10), dp(9));
+                View mark = new View(MainActivity.this);
+                mark.setBackground(Ui.round(MainActivity.this, Ui.ACCENT, 0, 2, 0));
+                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(4), dp(26));
+                mlp.setMargins(dp(2), 0, dp(8), 0);
+                row.addView(mark, mlp);
                 ImageView icon = new ImageView(MainActivity.this);
                 row.addView(icon, new LinearLayout.LayoutParams(dp(30), dp(30)));
                 TextView label = Ui.line(MainActivity.this, "", 15, Ui.TEXT, false);
@@ -1643,11 +1700,12 @@ public final class MainActivity extends Activity {
                 row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             }
             Section s = sections.get(i);
-            ((ImageView) row.getChildAt(0)).setImageDrawable(s.icon);
-            TextView label = (TextView) row.getChildAt(1);
-            label.setText(s.label);
             boolean on = s == section;
-            label.setTextColor(on ? Ui.ACCENT_SOFT : Ui.TEXT);
+            row.getChildAt(0).setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+            ((ImageView) row.getChildAt(1)).setImageDrawable(s.icon);
+            TextView label = (TextView) row.getChildAt(2);
+            label.setText(s.label);
+            label.setTextColor(on ? Ui.ACCENT_SOFT : rail.hasFocus() ? Ui.TEXT : Ui.DIM);
             label.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             return row;
         }

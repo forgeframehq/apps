@@ -41,9 +41,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/VantaFiles.apk"
+          cp phone/build/outputs/apk/release/phone-release.apk "$RUNNER_TEMP/VantaSend.apk"
           gh release view vanta-files-latest >/dev/null 2>&1 || gh release create vanta-files-latest --target "$GITHUB_SHA" --title "Vanta Files (latest build)" --notes "File explorer for Fire TV and Android TV. Download VantaFiles.apk."
-          gh release edit vanta-files-latest --notes "File explorer for Fire TV and Android TV. Build ${{ github.run_number }} from ${GITHUB_SHA::7}. Download VantaFiles.apk."
-          gh release upload vanta-files-latest "$RUNNER_TEMP/VantaFiles.apk" --clobber
+          gh release edit vanta-files-latest --notes "File explorer for Fire TV and Android TV. Build ${{ github.run_number }} from ${GITHUB_SHA::7}. Download VantaFiles.apk for the TV and VantaSend.apk for your phone."
+          gh release upload vanta-files-latest "$RUNNER_TEMP/VantaFiles.apk" "$RUNNER_TEMP/VantaSend.apk" --clobber
       # Action artifacts cannot be downloaded from a Claude session, so failed-build output goes on a release too.
       - name: Publish the build errors
         if: failure()

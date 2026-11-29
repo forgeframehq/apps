@@ -5,13 +5,16 @@ A file explorer for Fire TV and Android TV, built for the remote. It sits beside
 - **Browse** internal storage and USB drives. Copy, move, rename, delete, new folder, select several, sort, hidden files, picture and text viewers.
 - **APK files**: every APK on the TV, with *Not installed / Update a → b / Installed / Older* status. Installs through an Android install session, which also works for updates and reports Android's real reason when an install fails (Fire TV's own installer only says "App not installed").
 - **Apps**: open, app settings (to clear cache or data), uninstall, save a copy of the APK.
-- **Send from phone**: a small web page on the TV's Wi-Fi address, protected by a 4-digit code. Upload files to Download and take files off the TV.
+- **Send from phone**: while Vanta Files is open it runs a small server on the Wi-Fi, protected by a fixed 4-digit code, and announces itself as `_vantafiles._tcp`. Phones use either the web page at the TV's address or the **Vanta Send** phone app (`phone/`), which finds the TV, remembers the code, and appears in the Share menu. Received APKs get an install prompt on any screen.
 - **Clean up**: free space per drive, leftover APKs, largest files, empty folders, thumbnails.
 
 ## Build
 
-Plain Java on the Android framework (no AndroidX, no Kotlin). `.github/workflows/vanta-files-android.yml` builds it with Gradle 8.9 / AGP 8.5.2 and puts the APK on the `vanta-files-latest` release:
-`https://github.com/forgeframehq/apps/releases/download/vanta-files-latest/VantaFiles.apk`
+Plain Java on the Android framework (no AndroidX, no Kotlin). `.github/workflows/vanta-files-android.yml` builds it with Gradle 8.9 / AGP 8.5.2 and puts both APKs on the `vanta-files-latest` release:
+`https://github.com/forgeframehq/apps/releases/download/vanta-files-latest/VantaFiles.apk` (TV)
+`https://github.com/forgeframehq/apps/releases/download/vanta-files-latest/VantaSend.apk` (phone)
+
+Pop-ups are drawn by the app (`Overlay.java`), not `AlertDialog`: Fire OS paints system dialogs in its own grey and cyan.
 
 If a build fails, the compiler output is on the `vanta-files-errors` release as `build-error.txt`.
 

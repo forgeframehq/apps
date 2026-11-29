@@ -27,27 +27,34 @@ import java.util.Map;
 import java.util.Random;
 
 /**
- * A small web server that runs only while the "Send from phone" screen is open. A phone on the same Wi-Fi
- * opens the address shown on the TV, enters the 4-digit code, and can upload files or download them.
+ * A small web server that runs while Vanta Files is open. A phone on the same Wi-Fi either opens the address
+ * shown on the TV in a browser, or uses the Vanta Send app, which finds the TV by itself (see Announce).
+ * Everything except /hello needs the TV's 4-digit code.
  */
 final class PhoneServer {
     interface Listener {
         void onReceived(File file);
 
         void onLog(String line);
+
+        /** Bytes arriving for a file; called a few times a second at most. */
+        void onProgress(String name, long done, long total);
     }
 
     private final Context context;
     private final File folder;
     private final Listener listener;
     private final String page;
-    final String code = String.format(Locale.US, "%04d", new Random().nextInt(10000));
+    final String code;
+    private final String tvName;
     private ServerSocket socket;
     private volatile boolean running;
     int port;
 
-    PhoneServer(Context context, File folder, String page, Listener listener) {
+    PhoneServer(Context context, File folder, String page, String code, String tvName, Listener listener) {
         this.context = context.getApplicationContext();
+        this.code = code;
+        this.tvName = tvName;
         this.folder = folder;
         this.page = page;
         this.listener = listener;
@@ -125,11 +132,18 @@ final class PhoneServer {
                 send(out, 200, "text/html; charset=utf-8", page.getBytes(StandardCharsets.UTF_8));
                 return;
             }
+            if (path.equals("/hello")) {
+                // Lets the phone app confirm this is Vanta Files before asking for the code.
+                send(out, 200, "application/json; charset=utf-8", ("{\"app\":\"vantafiles\",\"name\":" + json(tvName) + "}").getBytes(StandardCharsets.UTF_8));
+                return;
+            }
             if (!code.equals(params.get("code"))) {
                 send(out, 403, "application/json", "{\"error\":\"code\"}".getBytes(StandardCharsets.UTF_8));
                 return;
             }
-            if (path.equals("/list") && method.equals("GET")) {
+            if (path.equals("/check")) {
+                send(out, 200, "application/json", ("{\"ok\":true,\"name\":" + json(tvName) + "}").getBytes(StandardCharsets.UTF_8));
+            } else if (path.equals("/list") && method.equals("GET")) {
                 send(out, 200, "application/json; charset=utf-8", list().getBytes(StandardCharsets.UTF_8));
             } else if (path.equals("/upload") && (method.equals("PUT") || method.equals("POST"))) {
                 upload(in, out, params.get("name"), headers.get("content-length"));
@@ -160,7 +174,7 @@ final class PhoneServer {
         }
         File target = Tools.unique(folder, safe);
         File part = new File(folder, "." + target.getName() + ".part");
-        long left = length;
+        long left = length, lastNote = 0;
         try (OutputStream f = new FileOutputStream(part)) {
             byte[] buf = new byte[256 * 1024];
             while (left > 0) {
@@ -168,6 +182,11 @@ final class PhoneServer {
                 if (r < 0) break;
                 f.write(buf, 0, r);
                 left -= r;
+                long now = System.currentTimeMillis();
+                if (now - lastNote > 300) {
+                    lastNote = now;
+                    listener.onProgress(target.getName(), length - left, length);
+                }
             }
         }
         if (left != 0 || !part.renameTo(target)) {
