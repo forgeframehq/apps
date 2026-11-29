@@ -20,12 +20,13 @@ android {
     }
 
     signingConfigs {
-        // A fixed, non-secret key for sideloading (the same idea as the Android debug key Reps uses), so
-        // each build installs over the previous one. Use a real key from a repo secret for any store release.
+        // The public Android debug key from Expo's template (the same key Reps is signed with). The workflow
+        // fetches it from npm; it is not kept in the repo. It never changes, so each build installs over the
+        // last. Use a real key from a repo secret for any store release.
         sideload {
-            storeFile file('sideload.keystore')
+            storeFile file('debug.keystore')
             storePassword 'android'
-            keyAlias 'sideload'
+            keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
     }

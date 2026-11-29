@@ -17,4 +17,4 @@ If a build fails, the compiler output is on the `vanta-files-errors` release as 
 
 `targetSdk` is 29 on purpose: Fire OS has no "All files access" screen, so the app uses `requestLegacyExternalStorage` with the normal storage permission.
 
-`app/sideload.keystore` (password `android`) is a non-secret signing key committed so every build has the same signature and updates install over each other. Do not replace it, or the next build will not install over the old one.
+Builds are signed with the public Android debug key from Expo's template (`expo-template-bare-minimum@52.0.79`, the same key Reps uses). The workflow fetches it from npm, so nothing secret is in the repo, and every build has the same signature so updates install over each other. Changing the key means the next build will not install over the old one.
