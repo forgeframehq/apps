@@ -46,6 +46,17 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    // The runner's NDK strips debug symbols from the 7-Zip library (18 MB down to a few), and storing the
+    // libraries compressed keeps the download small.
+    if (System.getenv("ANDROID_NDK_LATEST_HOME")) {
+        ndkPath System.getenv("ANDROID_NDK_LATEST_HOME")
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+
     lint {
         checkReleaseBuilds false
         abortOnError false

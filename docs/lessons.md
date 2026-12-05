@@ -95,3 +95,11 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 - **Fire OS has no "All files access" settings screen.** Target SDK 29 with `requestLegacyExternalStorage` and the normal storage permission instead of `MANAGE_EXTERNAL_STORAGE`.
 - **Neither Google's Maven nor Maven Central is reachable from the session**, so Java cannot be compile-checked against `android.jar` here. Syntax is checked with `javalang`, and the workflow publishes compiler output to the `vanta-files-errors` release, because action artifacts cannot be downloaded from the session.
 - **Fire TV ignores `android:banner` for sideloaded apps.** The home screen shows the square launcher icon with grey bars at the sides, whatever the banner is. Full-width tiles (and the big picture above the row) come from the app's Amazon Appstore listing, which sideloaded apps do not have. A full-bleed banner was tried in Vanta 1.6 and Vanta Files 1.0.3 and made no difference.
+
+## 2026-12-04 — Vanta Zip (archive extractor)
+
+- **Reading every archive format needs the native 7-Zip engine**: `com.sorrowblue.sevenzipjbinding:7-Zip-JBinding-4Android` on Maven Central (16 KB page aligned, package still `net.sf.sevenzipjbinding`). Pure-Java libraries cannot read RAR5. `zip4j` writes ZIPs, including AES passwords, and needs minSdk 26.
+- **That library forces the toolchain**: it demands compileSdk 36 (so AGP 8.10 and Gradle 8.11) and its classes are Java 21 (so the workflow uses JDK 21). `targetSdk` can stay lower.
+- **"Unable to strip" means a huge APK.** Without an NDK the library ships with debug symbols (32 MB APK). Point `ndkPath` at the runner's `ANDROID_NDK_LATEST_HOME` and use `useLegacyPackaging` so the libraries are compressed.
+- **Feed 7-Zip through a `FileChannel`**, not a path: the same stream class then reads normal files, files handed over by other apps (`content://`), and `.001` pieces joined together.
+- **Check the built APK from the session** with Python's `zipfile`: list `lib/`, read the ELF `LOAD` alignment, and grep `classes.dex` for class names. It proves what was packaged, not that it runs.

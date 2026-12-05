@@ -320,7 +320,7 @@ final class Archive implements Closeable {
         }
         try {
             in.extract(indices, test, job);
-        } catch (SevenZipException e) {
+        } catch (Exception e) {
             job.finish(false);
             if (job.cancel.get()) throw new Cancelled();
             if (job.ioError != null) throw new IOException(job.ioError);
