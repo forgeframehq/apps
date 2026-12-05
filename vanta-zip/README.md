@@ -17,7 +17,7 @@ ZArchiver, RAR and WinZip: no ads, nothing to configure, and it never overwrites
 ## Build
 
 Plain Java on the Android framework (no AndroidX in our code, no Kotlin, no layout files).
-`.github/workflows/vanta-zip-android.yml` builds with Gradle 8.9 / AGP 8.5.2 and puts the APK on the
+`.github/workflows/vanta-zip-android.yml` builds with Gradle 8.11.1 / AGP 8.10.1 and puts the APK on the
 `vanta-zip-latest` release:
 `https://github.com/forgeframehq/apps/releases/download/vanta-zip-latest/VantaZip.apk`
 
