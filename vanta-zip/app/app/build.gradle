@@ -46,8 +46,8 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    // The runner's NDK strips debug symbols from the 7-Zip library (18 MB down to a few), and storing the
-    // libraries compressed keeps the download small.
+    // Storing the 7-Zip library compressed takes the APK from 32 MB to 11 MB. (Pointing at the runner's NDK
+    // lets Gradle strip it too, though this library turned out to have nothing to strip.)
     if (System.getenv("ANDROID_NDK_LATEST_HOME")) {
         ndkPath System.getenv("ANDROID_NDK_LATEST_HOME")
     }

@@ -100,6 +100,6 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 
 - **Reading every archive format needs the native 7-Zip engine**: `com.sorrowblue.sevenzipjbinding:7-Zip-JBinding-4Android` on Maven Central (16 KB page aligned, package still `net.sf.sevenzipjbinding`). Pure-Java libraries cannot read RAR5. `zip4j` writes ZIPs, including AES passwords, and needs minSdk 26.
 - **That library forces the toolchain**: it demands compileSdk 36 (so AGP 8.10 and Gradle 8.11) and its classes are Java 21 (so the workflow uses JDK 21). `targetSdk` can stay lower.
-- **"Unable to strip" means a huge APK.** Without an NDK the library ships with debug symbols (32 MB APK). Point `ndkPath` at the runner's `ANDROID_NDK_LATEST_HOME` and use `useLegacyPackaging` so the libraries are compressed.
+- **A native library is stored uncompressed by default.** The 7-Zip engine is 18 MB per ABI, which made a 32 MB APK. `packaging { jniLibs { useLegacyPackaging true } }` compresses it: 11 MB. Stripping did not help; the size is real code.
 - **Feed 7-Zip through a `FileChannel`**, not a path: the same stream class then reads normal files, files handed over by other apps (`content://`), and `.001` pieces joined together.
 - **Check the built APK from the session** with Python's `zipfile`: list `lib/`, read the ELF `LOAD` alignment, and grep `classes.dex` for class names. It proves what was packaged, not that it runs.
