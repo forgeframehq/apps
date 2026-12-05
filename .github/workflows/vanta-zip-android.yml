@@ -1,0 +1,59 @@
+name: Vanta Zip - Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['vanta-zip/app/**', '.github/workflows/vanta-zip-android.yml']
+
+permissions:
+  contents: write  # lets the job attach the APK (or the build errors) to a release
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: vanta-zip/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Fetch the public debug signing key
+        run: |
+          cd "$RUNNER_TEMP" && npm pack expo-template-bare-minimum@52.0.79 --silent
+          tar xzf expo-template-bare-minimum-52.0.79.tgz package/android/app/debug.keystore
+          cp package/android/app/debug.keystore "$GITHUB_WORKSPACE/vanta-zip/app/app/debug.keystore"
+      - name: Build
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - name: Attach the APK to the "vanta-zip-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/VantaZip.apk"
+          unzip -l "$RUNNER_TEMP/VantaZip.apk" | grep -E "\.so$|classes" > "$RUNNER_TEMP/apk-contents.txt" || true
+          ls -l "$RUNNER_TEMP/VantaZip.apk" >> "$RUNNER_TEMP/apk-contents.txt"
+          gh release view vanta-zip-latest >/dev/null 2>&1 || gh release create vanta-zip-latest --target "$GITHUB_SHA" --title "Vanta Zip (latest build)" --notes "Archive extractor for Android. Download VantaZip.apk."
+          gh release edit vanta-zip-latest --notes "Archive extractor for Android phones. Build ${{ github.run_number }} from ${GITHUB_SHA::7}. Download VantaZip.apk."
+          gh release upload vanta-zip-latest "$RUNNER_TEMP/VantaZip.apk" "$RUNNER_TEMP/apk-contents.txt" --clobber
+      # Action artifacts cannot be downloaded from a Claude session, so failed-build output goes on a release too.
+      - name: Publish the build errors
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -E "error:|e: |FAILURE|What went wrong|Could not|\.java:[0-9]+" -A4 "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/build-error.txt" || true
+          tail -80 "$RUNNER_TEMP/build.log" >> "$RUNNER_TEMP/build-error.txt"
+          echo "run ${{ github.run_number }} ${GITHUB_SHA::7}" >> "$RUNNER_TEMP/build-error.txt"
+          gh release view vanta-zip-errors >/dev/null 2>&1 || gh release create vanta-zip-errors --target "$GITHUB_SHA" --prerelease --title "Vanta Zip build errors" --notes "Output of the last failed build."
+          gh release upload vanta-zip-errors "$RUNNER_TEMP/build-error.txt" --clobber
