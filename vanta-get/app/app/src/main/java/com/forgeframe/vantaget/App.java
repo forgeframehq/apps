@@ -21,6 +21,8 @@ public final class App extends Application {
         super.onCreate();
         self = this;
         prefs = getSharedPreferences("get", MODE_PRIVATE);
+        Log.to(new File(getFilesDir(), "log.txt"));
+        catchCrashes();
         manager = new Manager(new File(getFilesDir(), "tasks"));
         manager.maxActive = prefs.getInt("atOnce", 2);
         manager.gate = new Manager.Gate() {
@@ -29,6 +31,48 @@ public final class App extends Application {
                 return networkOk();
             }
         };
+    }
+
+    static File crashFile() {
+        return new File(self.getFilesDir(), "crash.txt");
+    }
+
+    /** What phone and which version this is: the first thing needed to make sense of a report. */
+    static String about() {
+        String version = "?", webview = "?";
+        try {
+            version = self.getPackageManager().getPackageInfo(self.getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        try {
+            android.content.pm.PackageInfo w = android.webkit.WebView.getCurrentWebViewPackage();
+            if (w != null) webview = w.packageName + " " + w.versionName;
+        } catch (Throwable ignored) {
+        }
+        return "Vanta Get " + version + " · Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ") · "
+                + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " · WebView " + webview;
+    }
+
+    /** When the app crashes, write down exactly where, so the next launch can show it and it can be sent on. */
+    private void catchCrashes() {
+        final Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override
+            public void uncaughtException(Thread thread, Throwable e) {
+                try {
+                    java.io.StringWriter sw = new java.io.StringWriter();
+                    e.printStackTrace(new java.io.PrintWriter(sw));
+                    String trace = sw.toString();
+                    if (trace.length() > 6000) trace = trace.substring(0, 6000) + "\n…";
+                    try (java.io.FileWriter w = new java.io.FileWriter(crashFile())) {
+                        w.write(about() + "\nThread: " + thread.getName() + "\n\n" + trace);
+                    }
+                    Log.add("CRASH " + e);
+                } catch (Throwable ignored) {
+                }
+                if (before != null) before.uncaughtException(thread, e);
+            }
+        });
     }
 
     /** False while "Wi-Fi only" is on and the phone is on mobile data (or has no connection at all). */

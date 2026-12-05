@@ -115,6 +115,7 @@ final class Downloader {
 
     private void run() {
         RandomAccessFile raf = null;
+        Log.add("START " + Log.where(task.url) + " name=" + task.name + " already=" + task.done() + " of " + task.total);
         try {
             if (task.segs.isEmpty()) begin();
             if (stop) return;
@@ -189,6 +190,7 @@ final class Downloader {
         } catch (InterruptedException e) {
             // stopping
         } catch (Exception e) {
+            Log.add("  error " + e.getClass().getName() + ": " + e.getMessage());
             if (!stop) fail(friendly(e), false, false);
         } finally {
             task.speed = 0;
@@ -201,6 +203,7 @@ final class Downloader {
             }
             if (task.state == Task.RUNNING) {
                 if (!task.ranges && task.done() > 0 && !allComplete()) resetSegments();
+                Log.add("PAUSED " + task.name + " at " + task.done());
                 task.state = Task.PAUSED;
                 task.note = "";
             }
@@ -209,6 +212,7 @@ final class Downloader {
     }
 
     private void fail(String message, boolean needsLink, boolean changed) {
+        Log.add("FAILED " + task.name + ": " + message + (needsLink ? " [needs a fresh link]" : "") + (changed ? " [file changed]" : ""));
         task.state = Task.FAILED;
         task.error = message == null ? "Something went wrong" : message;
         task.needsLink = needsLink;
@@ -255,6 +259,8 @@ final class Downloader {
             }
         }
         resetSegments();
+        Log.add("  file " + task.name + " size=" + task.total + " canResume=" + task.ranges + " type=" + info.type + " pieces=" + task.segs.size()
+                + " folder=" + task.dir);
         task.note = "";
         events.changed(task, true);
     }
@@ -374,10 +380,12 @@ final class Downloader {
                         }
                     }
                     failures++;
+                    Log.add("  " + b.getMessage());
                     task.note = "Server busy, waiting";
                     pause(Math.max(b.waitSeconds, Math.min(30, 1 << Math.min(failures, 5))) * 1000L);
                 } catch (IOException e) {
                     if (stop) return false;
+                    Log.add("  dropped at " + seg.pos + " after " + (seg.pos - before) + " bytes: " + e.getClass().getSimpleName() + " " + e.getMessage());
                     if (seg.pos > before) failures = 0; // it got somewhere: the connection works, just not steadily
                     failures++;
                     if (!task.ranges) {
@@ -531,6 +539,7 @@ final class Downloader {
         }
         task.finished = System.currentTimeMillis();
         task.state = Task.DONE;
+        Log.add("DONE " + task.name + " " + task.total + " bytes. " + task.note);
     }
 
     private static String strip(String b64) {

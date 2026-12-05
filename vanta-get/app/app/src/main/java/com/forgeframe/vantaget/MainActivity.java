@@ -69,6 +69,7 @@ public final class MainActivity extends Activity implements Manager.Listener {
         buildUi();
         if (App.manager.busy()) DownloadService.ensure(this); // downloads that were cut off carry on
         handle(getIntent());
+        showCrash();
     }
 
     @Override
@@ -100,6 +101,34 @@ public final class MainActivity extends Activity implements Manager.Listener {
     public void onBackPressed() {
         if (overlay.back()) return;
         super.onBackPressed();
+    }
+
+    private void copy(String label, String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText(label, text));
+    }
+
+    /** If the app crashed last time, say so and offer the report, ready to paste. */
+    private void showCrash() {
+        File f = App.crashFile();
+        if (!f.isFile()) return;
+        String text;
+        try {
+            text = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            text = "";
+        }
+        f.delete();
+        if (text.isEmpty()) return;
+        final String report = text + "\n--- recent activity ---\n" + Log.read();
+        overlay.confirm("Vanta Get crashed last time", "A report of exactly where it broke was saved. Copy it and paste it to whoever is fixing the app.",
+                "Copy the report", false, new Runnable() {
+                    @Override
+                    public void run() {
+                        copy("Vanta Get crash report", report);
+                        overlay.toast("Report copied: paste it into the chat");
+                    }
+                });
     }
 
     /** Called from download threads: just note that the screen is out of date. */
@@ -453,9 +482,15 @@ public final class MainActivity extends Activity implements Manager.Listener {
         if (t.state == Task.RUNNING || t.state == Task.QUEUED) pause(t);
         else if (t.state == Task.PAUSED) resume(t);
         else if (t.state == Task.DONE) taskMenu(t);
+        else if (t.error.contains("web page")) browse(t.url);
         else if (t.needsLink) freshLink(t);
         else if (t.changed) confirmRestart(t);
         else resume(t);
+    }
+
+    /** The link was a page, not a file: open that page in the catching browser so the real download can be pressed. */
+    private void browse(String url) {
+        startActivity(new Intent(this, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_URL, url));
     }
 
     private void confirmRestart(final Task t) {
@@ -539,6 +574,13 @@ public final class MainActivity extends Activity implements Manager.Listener {
                     }
                 });
             }
+            labels.add("Open this link in the browser");
+            runs.add(new Runnable() {
+                @Override
+                public void run() {
+                    browse(t.url);
+                }
+            });
             if (t.done() > 0) {
                 labels.add("Paste a fresh link");
                 runs.add(new Runnable() {
@@ -783,6 +825,19 @@ public final class MainActivity extends Activity implements Manager.Listener {
                 }
             });
         }
+        labels.add("Copy the activity log (for reporting a problem)");
+        runs.add(new Runnable() {
+            @Override
+            public void run() {
+                StringBuilder b = new StringBuilder(App.about()).append("\n");
+                for (Task t : App.manager.list()) {
+                    b.append("[").append(t.state).append("] ").append(t.name).append(" · ").append(t.done()).append(" of ").append(t.total)
+                            .append(" · resume=").append(t.ranges).append(" · ").append(t.error).append("\n");
+                }
+                copy("Vanta Get log", b + "--- activity ---\n" + Log.read());
+                overlay.toast("Log copied: paste it into the chat");
+            }
+        });
         labels.add("About Vanta Get");
         runs.add(new Runnable() {
             @Override

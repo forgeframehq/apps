@@ -121,6 +121,17 @@ public final class BrowserActivity extends Activity {
             }
 
             @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                // The page's own process died (usually a heavy page running out of memory). Without this the
+                // whole app is closed. Close just the browser instead.
+                Log.add("BROWSER page process died, crashed=" + detail.didCrash() + " at " + Log.where(view.getUrl()));
+                App.prefs.edit().remove("lastPage").apply();
+                android.widget.Toast.makeText(BrowserActivity.this, "That page was too heavy and stopped. Open the browser again.", android.widget.Toast.LENGTH_LONG).show();
+                finish();
+                return true;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 bar.setVisibility(View.INVISIBLE);
                 App.prefs.edit().putString("lastPage", url).apply();
@@ -226,6 +237,7 @@ public final class BrowserActivity extends Activity {
 
     /** The site started a download: offer to take it. */
     private void caught(final String url, final String userAgent, String disposition, long length) {
+        Log.add("BROWSER caught a download: " + Log.where(url) + " length=" + length + " disposition=" + disposition);
         if (url == null || !url.matches("(?i)^https?://.*")) {
             overlay.message("This download can't be taken over", "The site builds the file inside the page instead of linking to it, so there is no address to download from.");
             return;

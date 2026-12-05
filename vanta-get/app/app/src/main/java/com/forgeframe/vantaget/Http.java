@@ -66,6 +66,9 @@ final class Http {
             if (!t.cookie.isEmpty() && u.getHost().equalsIgnoreCase(firstHost)) c.setRequestProperty("Cookie", t.cookie);
             if (from >= 0) c.setRequestProperty("Range", "bytes=" + from + "-" + (to >= 0 ? String.valueOf(to) : ""));
             int code = c.getResponseCode();
+            Log.add("  " + (from >= 0 ? "bytes " + from + "-" + (to >= 0 ? String.valueOf(to) : "") : "whole file") + " from " + Log.where(url)
+                    + " -> " + code + " type=" + c.getContentType() + " length=" + c.getHeaderField("Content-Length")
+                    + " range=" + c.getHeaderField("Content-Range") + " accept-ranges=" + c.getHeaderField("Accept-Ranges"));
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                 String loc = c.getHeaderField("Location");
                 c.disconnect();
