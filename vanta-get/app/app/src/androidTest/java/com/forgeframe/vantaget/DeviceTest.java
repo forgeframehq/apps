@@ -5,6 +5,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
@@ -12,6 +13,8 @@ import android.os.Environment;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
 import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.BySelector;
 import androidx.test.uiautomator.Configurator;
@@ -28,6 +31,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileWriter;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -170,6 +174,33 @@ public class DeviceTest {
         note("   " + name + " is in Download and matches the site byte for byte (" + f.length() + " bytes)");
     }
 
+    /**
+     * Kills the process that draws the page in front, the way Android does to a page that uses too much
+     * memory. This is the one thing here that is not a tap: there is no way to tap a page into crashing.
+     */
+    private void crashThePage() throws Exception {
+        final Activity[] front = new Activity[1];
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(new Runnable() {
+            @Override
+            public void run() {
+                for (Activity a : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) front[0] = a;
+            }
+        });
+        assertTrue("the app should be in front", front[0] instanceof MainActivity);
+        Field b = MainActivity.class.getDeclaredField("browser");
+        b.setAccessible(true);
+        Object browser = b.get(front[0]);
+        Field c = Browser.class.getDeclaredField("current");
+        c.setAccessible(true);
+        final Browser.Tab tab = (Browser.Tab) c.get(browser);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(new Runnable() {
+            @Override
+            public void run() {
+                tab.view.loadUrl("chrome://crash");
+            }
+        });
+    }
+
     private void addLink(String url) {
         tap(By.text("Add a link"), "the Add a link button");
         need(By.clazz("android.widget.EditText"), 5000, "the box to paste a link into").setText(url);
@@ -213,6 +244,7 @@ public class DeviceTest {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         app.startActivity(launch);
         need(By.text("No downloads yet"), 20000, "the empty list");
+        Thread.sleep(1200); // let the first frame be drawn before taking its picture
         shot("list");
 
         step("the browser opens on its start page");
@@ -244,6 +276,15 @@ public class DeviceTest {
         note("   the page itself reports: " + (has(By.textContains("believes its window opened"), 1000) ? "it believes its window opened (good: it can't tell)" : "it saw its window refused"));
         shot("popup-blocked");
 
+        step("Open it on the notice shows the blocked window in a tab of its own; Back returns to the untouched page");
+        tap(By.text("Open it"), "Open it");
+        need(By.textContains("ADVERT PAGE"), 15000, "the blocked page, now opened on request");
+        assertTrue("two tabs. On screen: " + screen(), has(By.desc("2 tabs open"), 3000));
+        d.pressBack();
+        need(By.textContains("Countdown finished"), 8000, "the timer page again");
+        assertEquals("the page must not have been reloaded", token, token());
+        assertTrue("back to one tab. On screen: " + screen(), has(By.desc("1 tab open"), 3000));
+
         step("a real link that opens a new tab gets a tab; Back returns to the untouched page");
         tap(By.text("Mirror link"), "the Mirror link");
         need(By.textContains("Mirror page content"), 15000, "the mirror page in its own tab");
@@ -253,6 +294,50 @@ public class DeviceTest {
         need(By.textContains("Countdown finished"), 8000, "the timer page again");
         assertEquals("the page must not have been reloaded", token, token());
         assertTrue("back to one tab. On screen: " + screen(), has(By.desc("1 tab open"), 3000));
+
+        step("tabs: open a new one, switch back, close the new one");
+        tap(By.desc("1 tab open"), "the tabs button");
+        tap(By.text("New tab"), "New tab");
+        need(By.text("Vanta Get browser"), 8000, "the start page in the new tab");
+        assertTrue("the start page should list the timer page as recently visited. On screen: " + screen(), has(By.text("Timer page"), 3000));
+        shot("new-tab-start-page");
+        tap(By.desc("2 tabs open"), "the tabs button");
+        shot("tabs-sheet");
+        tap(By.desc("Go to tab Timer page"), "the timer page's row in the tabs sheet");
+        need(By.textContains("Countdown finished"), 8000, "the timer page");
+        assertEquals("the page must not have been reloaded", token, token());
+        tap(By.desc("2 tabs open"), "the tabs button");
+        tap(By.desc("Close tab New tab"), "the close button of the empty tab");
+        assertTrue("one tab left. On screen: " + screen(), has(By.desc("1 tab open"), 5000));
+        assertEquals("the page must not have been reloaded", token, token());
+
+        step("holding a link offers to download it");
+        need(By.text("Plain file link"), 5000, "the plain file link").longClick();
+        need(By.text("Download this link with Vanta Get"), 8000, "the menu for a held link");
+        shot("link-menu");
+        tap(By.text("Download this link with Vanta Get"), "Download this link");
+        need(By.textStartsWith("Download big.zip"), 10000, "the offer to download the held link");
+        tap(By.text("Cancel"), "Cancel");
+
+        step("a locked page stays put: what it navigates to opens beside it");
+        tap(By.desc("Browser menu"), "the browser's menu");
+        tap(By.textStartsWith("Lock this page"), "Lock this page");
+        assertTrue("the lock notice should show. On screen: " + screen(), has(By.textContains("This page is locked"), 5000));
+        tap(By.text("Advert that takes over this tab"), "a link that replaces the page with an advert");
+        need(By.textContains("ADVERT PAGE"), 15000, "the advert, in a tab of its own");
+        assertTrue("two tabs. On screen: " + screen(), has(By.desc("2 tabs open"), 3000));
+        shot("locked-advert-in-own-tab");
+        d.pressBack();
+        need(By.textContains("Countdown finished"), 8000, "the locked page, still there");
+        assertEquals("the page must not have been reloaded", token, token());
+        tap(By.text("Plain file link"), "a plain link to a file, on the locked page");
+        need(By.textStartsWith("Download big.zip"), 15000, "the offer to download, from a locked page");
+        tap(By.text("Cancel"), "Cancel");
+        assertTrue("the tab that only carried the download closed itself. On screen: " + screen(), has(By.desc("1 tab open"), 5000));
+        assertEquals("the page must not have been reloaded", token, token());
+        shot("locked");
+        tap(By.text("Unlock"), "Unlock");
+        assertTrue("the lock notice should be gone", !has(By.textContains("This page is locked"), 1500));
 
         step("second tap: the site gives the file and Vanta Get offers to take it");
         tap(By.text("Get file"), "Get file");
@@ -283,12 +368,28 @@ public class DeviceTest {
         d.pressBack();
         need(By.textContains("Countdown finished"), 5000, "the timer page after closing history");
 
+        step("the page's process dies (as when a heavy page runs out of memory): the app survives and reloads the page");
+        crashThePage();
+        Thread.sleep(2500);
+        need(By.text("Timer page"), 20000, "the timer page, loaded again after its process died");
+        String after = token();
+        assertTrue("the page should have been loaded afresh (session " + token + " before, " + after + " after)", !after.equals(token));
+        assertTrue("still one tab. On screen: " + screen(), has(By.desc("1 tab open"), 3000));
+        note("   the app survived; the page was reloaded (session " + token + " -> " + after + ")");
+        shot("after-page-crash");
+
         step("a slow download is paused half way and resumed");
         tap(By.text("Downloads"), "the Downloads button");
         addLink(site + "/files/slow.bin");
-        long until = System.currentTimeMillis() + 60000;
-        while (System.currentTimeMillis() < until && (task("slow.bin") == null || task("slow.bin").done() < 2_000_000)) Thread.sleep(100);
+        long until = System.currentTimeMillis() + 60000, fastest = 0;
+        while (System.currentTimeMillis() < until && (task("slow.bin") == null || task("slow.bin").done() < 6_000_000)) {
+            if (task("slow.bin") != null) fastest = Math.max(fastest, task("slow.bin").speed);
+            Thread.sleep(100);
+        }
         assertTrue("slow.bin should be downloading: " + names(), task("slow.bin") != null && task("slow.bin").state == Task.RUNNING);
+        assertTrue("a speed should be measured while downloading", fastest > 0);
+        note("   speed seen: " + Manager.size(fastest) + "/s");
+        Thread.sleep(700);
         shot("downloading");
         tap(By.desc("Pause slow.bin"), "the pause button");
         Task slow = waitFor("slow.bin", Task.PAUSED, 30);

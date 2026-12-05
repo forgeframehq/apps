@@ -39,7 +39,7 @@ def make_zip():
 #            body, bytes per second per connection (0 = as fast as possible)
 FILES = {
     "/files/big.zip": (make_zip(), 0),
-    "/files/slow.bin": (blob(24 * 1024 * 1024), 1_500_000),
+    "/files/slow.bin": (blob(24 * 1024 * 1024), 450_000),
     "/files/once.bin": (blob(9 * 1024 * 1024), 3_000_000),
     "/files/single.bin": (blob(14 * 1024 * 1024), 3_000_000),
 }
@@ -57,6 +57,7 @@ TIMER = """<!doctype html><html><head><meta name="viewport" content="width=devic
 <button id="get" style="display:none">Get file</button>
 <a class="big" id="mirror" target="_blank" href="OTHER/mirror.html">Mirror link</a>
 <a class="big" id="direct" href="/files/big.zip">Plain file link</a>
+<a class="big" id="hijack" href="OTHER/ad.html">Advert that takes over this tab</a>
 <script>
 document.getElementById('tok').textContent = 'S' + Math.floor(Math.random() * 900000 + 100000);
 var n = 4, clicks = 0;

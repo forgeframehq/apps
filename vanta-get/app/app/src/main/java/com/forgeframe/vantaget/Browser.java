@@ -420,6 +420,11 @@ final class Browser {
 
     /** Brings a tab to the front. A sleeping tab loads its page now. */
     private void select(Tab t) {
+        if (blockedFrom != null && blockedFrom != t) {
+            // The "blocked a pop-up" notice belongs to the page that tried it.
+            ui.removeCallbacks(hideBlocked);
+            hideBlocked.run();
+        }
         current = t;
         if (t.view == null && !t.url.isEmpty()) {
             t.view = make(t);
