@@ -112,3 +112,12 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 - **Pass the file to the page through a JavaScript bridge, not a fake URL.** `Host.read(offset, length)` returning base64 needs no network stack, works with no INTERNET permission, and gives pdf.js random access to big PDFs (`PDFDataRangeTransport`). The pdf.js worker is started from a Blob built from the bundled file, because a `file://` page cannot start a worker from a path.
 - **One APK for phone and Fire TV:** `LEANBACK_LAUNCHER` plus `LAUNCHER`, a banner, `touchscreen` not required, every button focusable with a visible focused state, and `FOCUS_BLOCK_DESCENDANTS` on the page while a sheet is open so the remote cannot wander behind it.
 
+## 2026-12-05 — Vanta Get (download manager)
+
+- **Keep the engine free of Android and test it with a JDK.** `vanta-get/tests/run.sh` runs the real `Downloader` against `com.sun.net.httpserver` set up to misbehave. It found two bugs no review had: two downloads started together picked the same file name (claim the name with `createNewFile` under a lock), and a server that can't resume plus a dropping connection looped for ever (count restarts and give up with a reason).
+- **Why resumed downloads get corrupted, and the rule that prevents it:** only continue when the reply is `206` and its `Content-Range` starts exactly at the byte asked for with the same total. A `200` to a ranged request means "here is the whole file again"; appending that is the classic corruption.
+- **Do not trust ETag alone.** Sites that serve one file from several machines give it a different ETag on each. Compare size and `Last-Modified` first; fall back to ETag only when there is no date.
+- **Set `Accept-Encoding: identity`** on every request. `HttpURLConnection` otherwise asks for gzip and silently unpacks it, and byte offsets stop matching the file.
+- **Save progress after the bytes.** `channel.force()` first, then write the task record to a temp file, sync it and rename it over the old one. The test stages a crash by copying the record before the data.
+- **Thread.sleep(millis, nanos) throws if nanos is over 999,999.** In a test server that turned every response into a dropped connection.
+
