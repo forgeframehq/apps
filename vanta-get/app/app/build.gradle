@@ -17,6 +17,7 @@ android {
         targetSdk 34
         versionCode buildNumber
         versionName "1.0." + buildNumber
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
     signingConfigs {
@@ -46,4 +47,12 @@ android {
         checkReleaseBuilds false
         abortOnError false
     }
+}
+
+dependencies {
+    // Only for the on-device walk-through (src/androidTest, run on an emulator by the workflow).
+    // Nothing from here ships in the app itself.
+    androidTestImplementation 'androidx.test:runner:1.5.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+    androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
 }

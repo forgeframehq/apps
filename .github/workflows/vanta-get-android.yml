@@ -59,3 +59,61 @@ jobs:
           echo "run ${{ github.run_number }} ${GITHUB_SHA::7}" >> "$RUNNER_TEMP/build-error.txt"
           gh release view vanta-get-errors >/dev/null 2>&1 || gh release create vanta-get-errors --target "$GITHUB_SHA" --prerelease --title "Vanta Get build errors" --notes "Output of the last failed build."
           gh release upload vanta-get-errors "$RUNNER_TEMP/build-error.txt" --clobber
+
+  # Nothing can run on Sudhi's phone before he installs it, so this runs the app on an emulator instead:
+  # a walk-through with real taps against a pretend countdown-and-adverts download site (tests/device).
+  # Screenshots, the test's notes and the app's own activity log go on the "vanta-get-device" release.
+  device:
+    name: Use it on an Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Build the app and its on-device test
+        working-directory: vanta-get/app
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/device"
+          gradle assembleDebug assembleDebugAndroidTest --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/device-build.log"
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start the pretend download site
+        run: |
+          IP=$(hostname -I | awk '{print $1}')
+          echo "SITE_IP=$IP" >> "$GITHUB_ENV"
+          nohup python3 vanta-get/tests/device/site.py 8765 "http://$IP:8765" > "$RUNNER_TEMP/site.log" 2>&1 &
+          sleep 2 && curl -s "http://127.0.0.1:8765/stats"
+      - name: Walk through the app on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash vanta-get/tests/device/run-on-emulator.sh "$RUNNER_TEMP/device"
+      - name: Publish what the emulator saw
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/device"
+          grep -E "error:|FAILURE|What went wrong|Could not|\.java:[0-9]+" -A4 "$RUNNER_TEMP/device-build.log" > "$RUNNER_TEMP/device/build-problems.txt" 2>/dev/null || true
+          tail -40 "$RUNNER_TEMP/device-build.log" >> "$RUNNER_TEMP/device/build-problems.txt" 2>/dev/null || true
+          cp "$RUNNER_TEMP/site.log" "$RUNNER_TEMP/device/site-log.txt" 2>/dev/null || true
+          echo "run ${{ github.run_number }} ${GITHUB_SHA::7} $(date -u +%H:%M:%S)" > "$RUNNER_TEMP/device/which-run.txt"
+          gh release view vanta-get-device >/dev/null 2>&1 || gh release create vanta-get-device --target "$GITHUB_SHA" --prerelease --title "Vanta Get on the emulator" --notes "Screenshots and notes from the last on-device walk-through."
+          # Clear out the last run's files first, so an old screenshot can't be mistaken for a new one.
+          for a in $(gh release view vanta-get-device --json assets --jq '.assets[].name'); do gh release delete-asset vanta-get-device "$a" -y || true; done
+          gh release upload vanta-get-device "$RUNNER_TEMP/device"/* --clobber

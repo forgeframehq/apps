@@ -1,0 +1,333 @@
+package com.forgeframe.vantaget;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import android.Manifest;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+import android.os.Environment;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.By;
+import androidx.test.uiautomator.BySelector;
+import androidx.test.uiautomator.Configurator;
+import androidx.test.uiautomator.UiDevice;
+import androidx.test.uiautomator.UiObject2;
+import androidx.test.uiautomator.Until;
+
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileWriter;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Uses the app the way a person would, on a real Android (the emulator in the build workflow), against the
+ * pretend download site in tests/device/site.py: a countdown page whose button pops an advert before it gives
+ * the file. Taps are real taps; nothing is faked from inside. It takes a screenshot at every step and writes
+ * notes, which the workflow publishes on the "vanta-get-device" release.
+ */
+@RunWith(AndroidJUnit4.class)
+public class DeviceTest {
+    private static final String PKG = "com.forgeframe.vantaget";
+
+    private UiDevice d;
+    private Context app;
+    private String site, other;
+    private File shots;
+    private final StringBuilder notes = new StringBuilder();
+    private int n;
+
+    // ------------------------------------------------------------------ helpers
+
+    private void note(String s) {
+        android.util.Log.i("VGET-TEST", s);
+        notes.append(s).append('\n');
+        try (FileWriter w = new FileWriter(new File(shots, "notes.txt"))) {
+            w.write(notes.toString());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void step(String name) {
+        n++;
+        note("== " + n + ". " + name);
+    }
+
+    private void shot(String name) {
+        d.takeScreenshot(new File(shots, String.format("%02d-%s.png", n, name)), 0.5f, 90);
+    }
+
+    private UiObject2 need(BySelector s, long ms, String what) {
+        UiObject2 o = d.wait(Until.findObject(s), ms);
+        if (o == null) fail(what + " never appeared. On screen: " + screen());
+        return o;
+    }
+
+    private boolean has(BySelector s, long ms) {
+        Boolean b = d.wait(Until.hasObject(s), ms);
+        return b != null && b;
+    }
+
+    private void tap(BySelector s, String what) {
+        need(s, 10000, what).click();
+        d.waitForIdle(600);
+    }
+
+    /** Every piece of text on screen, for the notes when something is not as expected. */
+    private String screen() {
+        StringBuilder b = new StringBuilder();
+        try {
+            for (UiObject2 o : d.findObjects(By.pkg(PKG))) {
+                String t = o.getText(), c = o.getContentDescription();
+                if (t != null && !t.isEmpty()) b.append('[').append(t).append("] ");
+                else if (c != null && !c.isEmpty()) b.append('{').append(c).append("} ");
+            }
+        } catch (Exception e) {
+            b.append("(could not read the screen: ").append(e).append(')');
+        }
+        return b.length() > 1500 ? b.substring(0, 1500) + "…" : b.toString();
+    }
+
+    private String token() {
+        UiObject2 o = need(By.text(Pattern.compile(".*S\\d{6}.*")), 10000, "the page's session number");
+        Matcher m = Pattern.compile("S\\d{6}").matcher(o.getText());
+        assertTrue(m.find());
+        return m.group();
+    }
+
+    private String get(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try (InputStream in = c.getInputStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int k;
+            while ((k = in.read(buf)) > 0) out.write(buf, 0, k);
+            return out.toString("UTF-8");
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static String sha(File f) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[1 << 16];
+            int k;
+            while ((k = in.read(buf)) > 0) md.update(buf, 0, k);
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte b : md.digest()) hex.append(String.format("%02x", b));
+        return hex.toString();
+    }
+
+    private Task task(String name) {
+        for (Task t : App.manager.list()) if (t.name.equals(name)) return t;
+        return null;
+    }
+
+    private Task waitFor(String name, int state, int seconds) throws Exception {
+        long until = System.currentTimeMillis() + seconds * 1000L;
+        Task t = null;
+        while (System.currentTimeMillis() < until) {
+            t = task(name);
+            if (t != null && t.state == state) return t;
+            if (t != null && state != Task.FAILED && t.state == Task.FAILED) break;
+            Thread.sleep(200);
+        }
+        fail(name + " should have reached state " + state + " but " + (t == null ? "there is no such download. Downloads: " + names()
+                : "is in state " + t.state + " at " + t.done() + " of " + t.total + " (" + t.error + ")"));
+        return null;
+    }
+
+    private String names() {
+        StringBuilder b = new StringBuilder();
+        for (Task t : App.manager.list()) b.append(t.name).append('=').append(t.state).append(' ');
+        return b.toString();
+    }
+
+    /** The finished file must be in the public Download folder and identical to what the site holds. */
+    private void sameAsServer(String name, String path, JSONObject shas) throws Exception {
+        File f = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), name);
+        assertTrue(f + " should exist", f.isFile());
+        assertEquals("size of " + name, shas.getJSONArray(path).getLong(0), f.length());
+        assertEquals("content of " + name, shas.getJSONArray(path).getString(1), sha(f));
+        assertTrue("the .vget working file should be gone", !new File(f.getPath() + ".vget").exists());
+        note("   " + name + " is in Download and matches the site byte for byte (" + f.length() + " bytes)");
+    }
+
+    private void addLink(String url) {
+        tap(By.text("Add a link"), "the Add a link button");
+        need(By.clazz("android.widget.EditText"), 5000, "the box to paste a link into").setText(url);
+        tap(By.text("Download"), "the Download button");
+    }
+
+    // ------------------------------------------------------------------ the walk-through
+
+    @Test
+    public void usedLikeAPerson() throws Exception {
+        app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        d = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+        Configurator.getInstance().setWaitForIdleTimeout(1500); // the list redraws while downloading: never wait long for "idle"
+        site = InstrumentationRegistry.getArguments().getString("site", "http://10.0.2.2:8765");
+        other = InstrumentationRegistry.getArguments().getString("other", site);
+        shots = new File(app.getFilesDir(), "shots");
+        shots.mkdirs();
+        if (Build.VERSION.SDK_INT >= 33) {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation().grantRuntimePermission(PKG, Manifest.permission.POST_NOTIFICATIONS);
+        }
+        note(App.about());
+        note("site " + site + ", other site " + other);
+        try {
+            walk();
+            note("ALL STEPS PASSED");
+        } catch (Throwable e) {
+            note("FAILED at step " + n + ": " + e);
+            note("on screen: " + screen());
+            note("downloads: " + names());
+            note("--- the app's activity log ---\n" + Log.read());
+            shot("FAILED");
+            throw e;
+        }
+    }
+
+    private void walk() throws Exception {
+        JSONObject shas = new JSONObject(get(site + "/sha"));
+
+        step("the app opens on an empty list");
+        Intent launch = app.getPackageManager().getLaunchIntentForPackage(PKG);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        app.startActivity(launch);
+        need(By.text("No downloads yet"), 20000, "the empty list");
+        shot("list");
+
+        step("the browser opens on its start page");
+        tap(By.text("Browser"), "the Browser button");
+        need(By.text("Vanta Get browser"), 10000, "the browser's start page");
+        shot("browser-start");
+
+        step("typing an address loads the timer page");
+        UiObject2 address = need(By.clazz("android.widget.EditText"), 5000, "the address bar");
+        address.click();
+        address.setText(site + "/timer.html");
+        d.pressEnter();
+        need(By.text("Timer page"), 20000, "the timer page");
+        String token = token();
+        note("   page session " + token);
+        shot("timer-counting");
+
+        step("the countdown finishes");
+        need(By.text("Get file"), 20000, "the Get file button");
+        assertTrue(has(By.textContains("Countdown finished"), 3000));
+
+        step("first tap: the site pops an advert. It must be blocked and the page must stay exactly as it was");
+        tap(By.text("Get file"), "Get file");
+        assertTrue("the Blocked a pop-up notice should show. On screen: " + screen(), has(By.textContains("Blocked a pop-up"), 8000));
+        assertTrue("the advert must not be on screen", !has(By.textContains("ADVERT PAGE"), 1500));
+        assertTrue("the countdown must still be finished. On screen: " + screen(), has(By.textContains("Countdown finished"), 2000));
+        assertEquals("the page must not have been reloaded", token, token());
+        assertEquals("only one tab", true, has(By.desc("1 tab open"), 2000));
+        note("   the page itself reports: " + (has(By.textContains("believes its window opened"), 1000) ? "it believes its window opened (good: it can't tell)" : "it saw its window refused"));
+        shot("popup-blocked");
+
+        step("a real link that opens a new tab gets a tab; Back returns to the untouched page");
+        tap(By.text("Mirror link"), "the Mirror link");
+        need(By.textContains("Mirror page content"), 15000, "the mirror page in its own tab");
+        assertTrue("two tabs should be open. On screen: " + screen(), has(By.desc("2 tabs open"), 3000));
+        shot("new-tab");
+        d.pressBack();
+        need(By.textContains("Countdown finished"), 8000, "the timer page again");
+        assertEquals("the page must not have been reloaded", token, token());
+        assertTrue("back to one tab. On screen: " + screen(), has(By.desc("1 tab open"), 3000));
+
+        step("second tap: the site gives the file and Vanta Get offers to take it");
+        tap(By.text("Get file"), "Get file");
+        need(By.textStartsWith("Download big.zip"), 15000, "the offer to download big.zip");
+        shot("offer");
+        tap(By.text("Download"), "Download");
+
+        step("the download finishes, lands in the Download folder, and matches the site");
+        tap(By.text("Downloads"), "the Downloads button");
+        waitFor("big.zip", Task.DONE, 90);
+        sameAsServer("big.zip", "/files/big.zip", shas);
+        assertTrue("the list should say the ZIP was checked. On screen: " + screen(), has(By.textContains("ZIP checked"), 8000));
+        shot("download-done");
+
+        step("going back to the browser: the page is still there, not reloaded");
+        tap(By.text("Browser"), "the Browser button");
+        need(By.textContains("Countdown finished"), 8000, "the timer page, kept alive");
+        assertEquals("the page must not have been reloaded", token, token());
+        shot("browser-kept");
+
+        step("history lists the pages that were visited");
+        tap(By.desc("Browser menu"), "the browser's menu");
+        shot("menu");
+        tap(By.text("History"), "History");
+        assertTrue("Timer page in history. On screen: " + screen(), has(By.text("Timer page"), 5000));
+        assertTrue("Mirror page in history. On screen: " + screen(), has(By.text("Mirror page"), 2000));
+        shot("history");
+        d.pressBack();
+        need(By.textContains("Countdown finished"), 5000, "the timer page after closing history");
+
+        step("a slow download is paused half way and resumed");
+        tap(By.text("Downloads"), "the Downloads button");
+        addLink(site + "/files/slow.bin");
+        long until = System.currentTimeMillis() + 60000;
+        while (System.currentTimeMillis() < until && (task("slow.bin") == null || task("slow.bin").done() < 2_000_000)) Thread.sleep(100);
+        assertTrue("slow.bin should be downloading: " + names(), task("slow.bin") != null && task("slow.bin").state == Task.RUNNING);
+        shot("downloading");
+        tap(By.desc("Pause slow.bin"), "the pause button");
+        Task slow = waitFor("slow.bin", Task.PAUSED, 30);
+        long kept = slow.done();
+        note("   paused at " + kept + " of " + slow.total + ", resume supported: " + slow.ranges + ", pieces: " + slow.segs.size());
+        assertTrue("paused somewhere in the middle", kept > 0 && kept < slow.total);
+        Thread.sleep(1500);
+        assertEquals("nothing more arrives while paused", kept, slow.done());
+        shot("paused");
+        tap(By.desc("Resume slow.bin"), "the resume button");
+        waitFor("slow.bin", Task.DONE, 180);
+        sameAsServer("slow.bin", "/files/slow.bin", shas);
+        shot("resumed-done");
+
+        step("a link that works exactly once");
+        addLink(site + "/files/once.bin");
+        waitFor("once.bin", Task.DONE, 120);
+        sameAsServer("once.bin", "/files/once.bin", shas);
+        JSONObject stats = new JSONObject(get(site + "/stats"));
+        note("   site: served once.bin " + stats.getInt("once_served") + " time(s), refused " + stats.getInt("once_refused") + " further request(s)");
+
+        step("a site that allows one connection at a time");
+        addLink(site + "/files/single.bin");
+        waitFor("single.bin", Task.DONE, 120);
+        sameAsServer("single.bin", "/files/single.bin", shas);
+        stats = new JSONObject(get(site + "/stats"));
+        note("   site: served single.bin over " + stats.getInt("single_served") + " connection(s), refused " + stats.getInt("single_refused"));
+
+        step("a link shared from another app, with words around it");
+        Intent share = new Intent(Intent.ACTION_SEND).setClassName(PKG, PKG + ".MainActivity").setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "Big pack - get it here " + site + "/files/big.zip (shared from Chrome)")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        app.startActivity(share);
+        need(By.text("Download a link"), 10000, "the sheet offering the shared link");
+        shot("shared-link");
+        tap(By.text("Download"), "Download");
+        waitFor("big (2).zip", Task.DONE, 90);
+        sameAsServer("big (2).zip", "/files/big.zip", shas);
+        d.waitForIdle(1000);
+        shot("final-list");
+    }
+}
