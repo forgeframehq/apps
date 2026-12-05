@@ -103,3 +103,12 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 - **A native library is stored uncompressed by default.** The 7-Zip engine is 18 MB per ABI, which made a 32 MB APK. `packaging { jniLibs { useLegacyPackaging true } }` compresses it: 11 MB. Stripping did not help; the size is real code.
 - **Feed 7-Zip through a `FileChannel`**, not a path: the same stream class then reads normal files, files handed over by other apps (`content://`), and `.001` pieces joined together.
 - **Check the built APK from the session** with Python's `zipfile`: list `lib/`, read the ELF `LOAD` alignment, and grep `classes.dex` for class names. It proves what was packaged, not that it runs.
+
+## 2026-12-05 — Vanta Docs (document reader)
+
+- **Draw documents in a WebView page, and test that page in headless Chrome.** A native APK cannot run in a session, but the viewer page can: `vanta-docs/tests/run.sh` opens made-up files of every kind with a stand-in for the app's bridge. It caught three real bugs before the first build.
+- **`hidden` does nothing on an element whose CSS sets `display`.** `#status{display:flex}` kept the loading screen on top of every document. Add `[hidden]{display:none!important}`. The test passed on text alone; only the screenshot showed it, so look at the screenshots.
+- **Load UMD libraries one after another when one needs the other.** docx-preview and pptx-preview read the global `JSZip` at the moment they load; two script tags added together race.
+- **Pass the file to the page through a JavaScript bridge, not a fake URL.** `Host.read(offset, length)` returning base64 needs no network stack, works with no INTERNET permission, and gives pdf.js random access to big PDFs (`PDFDataRangeTransport`). The pdf.js worker is started from a Blob built from the bundled file, because a `file://` page cannot start a worker from a path.
+- **One APK for phone and Fire TV:** `LEANBACK_LAUNCHER` plus `LAUNCHER`, a banner, `touchscreen` not required, every button focusable with a visible focused state, and `FOCUS_BLOCK_DESCENDANTS` on the page while a sheet is open so the remote cannot wander behind it.
+
