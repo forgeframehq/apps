@@ -120,4 +120,6 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 - **Set `Accept-Encoding: identity`** on every request. `HttpURLConnection` otherwise asks for gzip and silently unpacks it, and byte offsets stop matching the file.
 - **Save progress after the bytes.** `channel.force()` first, then write the task record to a temp file, sync it and rename it over the old one. The test stages a crash by copying the record before the data.
 - **Thread.sleep(millis, nanos) throws if nanos is over 999,999.** In a test server that turned every response into a dropped connection.
+- **Put a crash catcher and a copyable activity log in the first build, not the second.** Sudhi has no adb and reports from his phone, so "it crashes" arrives with nothing to go on. `App.catchCrashes()` writes the stack trace to a file, the next launch offers "Copy the report", and the menu has "Copy the activity log". Do the same in every new app.
+- **Handle `onRenderProcessGone` in any WebView.** If the page's process dies (heavy ad pages run out of memory) and the app does not handle it, Android closes the whole app.
 
