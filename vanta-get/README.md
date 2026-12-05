@@ -51,8 +51,43 @@ vanta-get/tests/run.sh stress 90   # the timing-sensitive download cases at rand
 `EngineTest.java` runs the real engine against a local server that drops connections, swaps the file,
 forgets how to resume, expires links, allows one connection, works once, answers in slices and lies about
 offsets, and compares every finished file byte for byte. `RulesTest.java` checks the pop-up rules and the
-history store. The build workflow runs both and fails if they fail. Nothing here covers the Android side
-(the browser's WebView behaviour, the service, the notification, writing into the public Download folder).
+history store. The build workflow runs both and fails if they fail. Neither touches the Android side (the
+browser's WebView behaviour, the service, writing into the public Download folder); the emulator does.
+
+## Tried on an Android emulator by the build
+
+The workflow's second job, `device`, installs the app on an Android 14 emulator and uses it the way a person
+would, with real taps: `app/app/src/androidTest/java/com/forgeframe/vantaget/DeviceTest.java` (UiAutomator).
+The site it uses is a pretend one that runs on the build machine, `tests/device/site.py`: a countdown page
+whose button first pops an advert from another address and then gives the file, a link that opens a new tab,
+an advert that takes over the tab, and files that are slow, work once, or allow one connection at a time.
+`tests/device/run-on-emulator.sh` runs the walk-through and collects what it produced.
+
+It covers: the pop-up is blocked and the page keeps its session number (so nothing reloaded it and its
+countdown stands); "Open it"; tabs; a held link; a locked page; the download is caught and the file in the
+public Download folder matches the site byte for byte; the page is still there after a visit to the downloads
+list; history; the page's process being killed; pause half way and resume; a link shared from another app.
+
+The results go on the `vanta-get-device` release, which a session can download:
+
+```bash
+mkdir -p /tmp/dev && cd /tmp/dev
+for a in $(gh api repos/forgeframehq/apps/releases/tags/vanta-get-device --jq '.assets[].name'); do
+  curl -sL -o "$a" "https://github.com/forgeframehq/apps/releases/download/vanta-get-device/$a"
+done
+```
+
+- `which-run.txt` says which run and commit the files are from. Check it first: the release is reused.
+- `notes.txt` lists each step and ends with `ALL STEPS PASSED`; `result.txt` is the test runner's own verdict.
+- Then look at the screenshots. A step can pass on text while the screen is wrong.
+- `app-activity-log.txt` is the app's own log, `logcat.txt` the device's, `site-log.txt` the pretend site's.
+
+It takes about five minutes. The APK is published by the first job whether or not this one passes, so read
+the result before sending the link.
+
+What it does not prove: the emulator's WebView is the one in its image (113; a phone has a current one), the
+site is made up, and it is not Sudhi's phone. When a real site gets past the browser, put its trick in
+`site.py` first, watch the walk-through fail, then fix the app.
 
 ## Build
 
@@ -68,4 +103,7 @@ A failed build's output is on `vanta-get-errors` as `build-error.txt`.
 - A download a site starts with a form (POST) is caught as an address only; the engine's own GET may be refused.
 - The browser has no full-screen video, file upload, find in page or desktop-site switch.
 - An advert that takes over the tab itself (not a pop-up) still replaces the page unless the page was locked first.
+- A download the browser catches has already been asked for once by the page before the app gets its address,
+  so a link that works exactly once can arrive spent. Holding the link and choosing "Download this link with
+  Vanta Get" avoids the page's request. Not tried on the emulator.
 - `targetSdk` is 34: from 35 Android limits a data-sync service to 6 hours a day.
