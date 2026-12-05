@@ -48,6 +48,9 @@ public final class MainActivity extends Activity implements Manager.Listener {
     private List<Task> tasks = new ArrayList<>();
     private final Rows adapter = new Rows();
     private Overlay overlay;
+    /** Holds the downloads list and, over it, the browser. Only one is in front; neither is ever rebuilt. */
+    private FrameLayout behind;
+    private Browser browser;
     private TextView subtitle;
     private ListView list;
     private LinearLayout empty;
@@ -98,9 +101,60 @@ public final class MainActivity extends Activity implements Manager.Listener {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (browserShowing()) browser.shown();
+    }
+
+    @Override
+    protected void onStop() {
+        if (browser != null) browser.hidden();
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (browser != null) browser.destroy();
+        super.onDestroy();
+    }
+
+    @Override
     public void onBackPressed() {
         if (overlay.back()) return;
+        if (browserShowing()) {
+            if (!browser.back()) hideBrowser(); // nothing left to go back to: the downloads list comes forward
+            return;
+        }
         super.onBackPressed();
+    }
+
+    // ================================================================== the browser
+
+    private boolean browserShowing() {
+        return browser != null && browser.view().getVisibility() == View.VISIBLE;
+    }
+
+    /** Brings the browser forward, creating it the first time. Its pages stay loaded while it is hidden. */
+    private void showBrowser(String url) {
+        if (browser == null) {
+            browser = new Browser(this, overlay, new Browser.Host() {
+                @Override
+                public void showDownloads() {
+                    hideBrowser();
+                }
+            });
+            behind.addView(browser.view(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        browser.view().setVisibility(View.VISIBLE);
+        browser.shown();
+        if (url != null) browser.show(url);
+    }
+
+    private void hideBrowser() {
+        if (browser == null) return;
+        browser.view().setVisibility(View.GONE);
+        browser.hidden();
+        render();
     }
 
     private void copy(String label, String text) {
@@ -142,6 +196,7 @@ public final class MainActivity extends Activity implements Manager.Listener {
         if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
         String text = i.getStringExtra(Intent.EXTRA_TEXT);
         i.setAction(Intent.ACTION_MAIN); // don't offer the same link again when the screen is rebuilt
+        if (browserShowing()) hideBrowser();
         String url = firstUrl(text);
         if (url == null) overlay.message("No link found", "What was shared doesn't contain a web address.");
         else addSheet(url);
@@ -260,15 +315,17 @@ public final class MainActivity extends Activity implements Manager.Listener {
         bottom.addView(Ui.secondary(this, "Browser", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, BrowserActivity.class));
+                showBrowser(null);
             }
         }), b);
         page.addView(bottom);
 
-        root.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        behind = new FrameLayout(this);
+        behind.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(behind, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         FrameLayout host = new FrameLayout(this);
         root.addView(host, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        overlay = new Overlay(this, host, page);
+        overlay = new Overlay(this, host, behind);
         setContentView(root);
     }
 
@@ -490,7 +547,7 @@ public final class MainActivity extends Activity implements Manager.Listener {
 
     /** The link was a page, not a file: open that page in the catching browser so the real download can be pressed. */
     private void browse(String url) {
-        startActivity(new Intent(this, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_URL, url));
+        showBrowser(url);
     }
 
     private void confirmRestart(final Task t) {

@@ -30,7 +30,13 @@ public final class EngineTest {
     static volatile boolean ranges = true, expired, ignoreRangeNow, sendLength = true, wrongOffset;
     static volatile int dropEvery;         // close the connection after about this many bytes (0 = never)
     static final AtomicInteger dropsLeft = new AtomicInteger(-1); // how many more times to do that (-1 = always)
-    static volatile int maxConnections;    // answer 503 beyond this many at once (0 = no limit)
+    static volatile int maxConnections;    // refuse beyond this many at once (0 = no limit)...
+    static volatile int refuseWith = 503;  // ...with this answer: 503, 403, or 200 meaning "an HTML error page"
+    static volatile int okLimit = -1;      // how many requests get the file at all (-1 = any number)
+    static final AtomicInteger okAsked = new AtomicInteger();
+    static volatile boolean blackout;      // the network is gone: everything in flight is cut and nothing is answered
+    static volatile int sliceBytes;        // answer every ranged request with at most this many bytes (0 = all that was asked)
+    static final AtomicInteger okAnswers = new AtomicInteger(), peak = new AtomicInteger();
     static volatile int delayMicros = 40;  // per 16 KB sent, so downloads last long enough to interrupt
     static volatile String extraHeader, extraValue;
     static final AtomicInteger live = new AtomicInteger(), hits = new AtomicInteger(), busyAnswers = new AtomicInteger();
@@ -64,6 +70,12 @@ public final class EngineTest {
         server.start();
         port = server.getAddress().getPort();
 
+        if (a.length > 0 && a[0].equals("stress")) {
+            stress(a.length > 1 ? Integer.parseInt(a[1]) : 20);
+            server.stop(0);
+            System.out.println("\n" + passed + " passed, " + failed + " failed");
+            System.exit(failed == 0 ? 0 : 1);
+        }
         run("plain download, 4 connections", EngineTest::plain);
         run("connection drops every ~700 KB", EngineTest::flaky);
         run("pause, restart the app, resume", EngineTest::pauseResume);
@@ -78,6 +90,12 @@ public final class EngineTest {
         run("link expires, a fresh link continues the same file", EngineTest::relink);
         run("fresh link to a different file is refused", EngineTest::relinkWrong);
         run("server allows only 2 connections", EngineTest::limited);
+        run("site allows one connection and answers 403 to the rest", EngineTest::oneConnection);
+        run("site allows one connection and answers the rest with an error page", EngineTest::oneConnectionPage);
+        run("link that works exactly once", EngineTest::singleUse);
+        run("link that works exactly once, on a server that can't resume", EngineTest::singleUseNoRanges);
+        run("server hands the file out in 1 MB slices", EngineTest::slices);
+        run("network gone for a few seconds mid-download", EngineTest::blackout);
         run("size not announced", EngineTest::unknownLength);
         run("redirects and a name from the server", EngineTest::redirect);
         run("a web page instead of a file", EngineTest::htmlPage);
@@ -98,16 +116,23 @@ public final class EngineTest {
         hits.incrementAndGet();
         int now = live.incrementAndGet();
         try {
+            if (blackout) return;
             if (expired && x.getRequestURI().getPath().equals("/file")) {
                 x.sendResponseHeaders(403, -1);
                 return;
             }
+            peak.accumulateAndGet(now, Math::max);
             if (maxConnections > 0 && now > maxConnections) {
                 busyAnswers.incrementAndGet();
-                x.getResponseHeaders().add("Retry-After", "0");
-                x.sendResponseHeaders(503, -1);
+                refuse(x, refuseWith);
                 return;
             }
+            if (okLimit >= 0 && okAsked.incrementAndGet() > okLimit) {
+                busyAnswers.incrementAndGet();
+                refuse(x, 403);
+                return;
+            }
+            okAnswers.incrementAndGet();
             byte[] d = data;
             String range = x.getRequestHeaders().getFirst("Range");
             long from = 0, to = d.length - 1;
@@ -116,6 +141,7 @@ public final class EngineTest {
                 String[] p = range.substring(6).split("-", 2);
                 from = Long.parseLong(p[0]);
                 if (p.length > 1 && !p[1].isEmpty()) to = Math.min(to, Long.parseLong(p[1]));
+                if (sliceBytes > 0) to = Math.min(to, from + sliceBytes - 1);
                 if (from >= d.length) {
                     x.getResponseHeaders().add("Content-Range", "bytes */" + d.length);
                     x.sendResponseHeaders(416, -1);
@@ -136,6 +162,7 @@ public final class EngineTest {
             int limit = drop ? dropEvery / 2 + new Random().nextInt(dropEvery) : Integer.MAX_VALUE;
             long sent = 0;
             while (sent < count) {
+                if (blackout) return;
                 int n = (int) Math.min(16384, count - sent);
                 if (sent + n > limit) {
                     out.write(d, (int) (from + sent), (int) Math.max(0, limit - sent));
@@ -155,6 +182,18 @@ public final class EngineTest {
         }
     }
 
+    static void refuse(HttpExchange x, int how) throws IOException {
+        if (how == 200) {
+            byte[] b = "<html>Too many connections from your address</html>".getBytes();
+            x.getResponseHeaders().add("Content-Type", "text/html");
+            x.sendResponseHeaders(200, b.length);
+            x.getResponseBody().write(b);
+        } else {
+            if (how == 503) x.getResponseHeaders().add("Retry-After", "0");
+            x.sendResponseHeaders(how, -1);
+        }
+    }
+
     static void reset(int megabytes, long seed) {
         data = new byte[megabytes * 1024 * 1024 + 12345];
         new Random(seed).nextBytes(data);
@@ -168,10 +207,17 @@ public final class EngineTest {
         dropEvery = 0;
         dropsLeft.set(-1);
         maxConnections = 0;
+        refuseWith = 503;
+        okLimit = -1;
+        okAsked.set(0);
+        blackout = false;
+        sliceBytes = 0;
         delayMicros = 40;
         extraHeader = null;
         hits.set(0);
         busyAnswers.set(0);
+        okAnswers.set(0);
+        peak.set(0);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -259,13 +305,14 @@ public final class EngineTest {
 
     static void plain() throws Exception {
         reset(24, 1);
+        delayMicros = 300;
         File r = fresh("plain");
         Manager m = manager(r);
         Task t = add(m, r, "/file", 4);
         await(t, Task.DONE, 60);
         same(t);
         check(t.name.equals("file"), "name " + t.name);
-        check(hits.get() >= 5, "expected several connections, saw " + hits.get());
+        check(peak.get() >= 3, "expected several connections at once, the most seen together was " + peak.get());
     }
 
     static void flaky() throws Exception {
@@ -504,6 +551,131 @@ public final class EngineTest {
         await(t, Task.DONE, 120);
         same(t);
         check(busyAnswers.get() > 0, "the limit was never hit, so this proved nothing");
+    }
+
+    static void oneConnection() throws Exception {
+        reset(16, 30);
+        maxConnections = 1;
+        refuseWith = 403;
+        delayMicros = 1000;
+        File r = fresh("one403");
+        Manager m = manager(r);
+        Task t = add(m, r, "/file", 8);
+        await(t, Task.DONE, 120);
+        same(t);
+        check(busyAnswers.get() > 0, "the limit was never hit, so this proved nothing");
+        check(okAnswers.get() == 1, "the one allowed connection should have read the whole file in a single request, but " + okAnswers.get() + " requests were served");
+    }
+
+    static void oneConnectionPage() throws Exception {
+        reset(16, 31);
+        maxConnections = 1;
+        refuseWith = 200;
+        delayMicros = 1000;
+        File r = fresh("onepage");
+        Manager m = manager(r);
+        Task t = add(m, r, "/file", 8);
+        await(t, Task.DONE, 120);
+        same(t);
+        check(busyAnswers.get() > 0, "the limit was never hit, so this proved nothing");
+    }
+
+    static void singleUse() throws Exception {
+        reset(16, 32);
+        okLimit = 1;
+        delayMicros = 1000;
+        File r = fresh("once");
+        Manager m = manager(r);
+        Task t = add(m, r, "/file", 8);
+        await(t, Task.DONE, 120);
+        same(t);
+        check(okAnswers.get() == 1, "served " + okAnswers.get() + " requests");
+        check(busyAnswers.get() > 0, "no second request was ever refused, so this proved nothing");
+    }
+
+    static void singleUseNoRanges() throws Exception {
+        reset(8, 33);
+        okLimit = 1;
+        ranges = false;
+        File r = fresh("oncenoranges");
+        Manager m = manager(r);
+        Task t = add(m, r, "/file", 8);
+        await(t, Task.DONE, 60);
+        same(t);
+        check(hits.get() == 1, "a server that can't resume should have been asked exactly once, was asked " + hits.get() + " times");
+    }
+
+    static void slices() throws Exception {
+        reset(12, 34);
+        sliceBytes = 1024 * 1024;
+        File r = fresh("slices");
+        Manager m = manager(r);
+        long t0 = System.currentTimeMillis();
+        Task t = add(m, r, "/file", 4);
+        await(t, Task.DONE, 60);
+        same(t);
+        check(okAnswers.get() >= 12, "expected a request per slice, saw " + okAnswers.get());
+        check(System.currentTimeMillis() - t0 < 8000, "slices were treated as failures and waited on: took " + (System.currentTimeMillis() - t0) + " ms");
+    }
+
+    /** Wi-Fi drops out and comes back: every connection should pick up again, not just one of them. */
+    static void blackout() throws Exception {
+        reset(40, 35);
+        delayMicros = 3000;
+        File r = fresh("blackout");
+        Manager m = manager(r);
+        Task t = add(m, r, "/file", 4);
+        awaitBytes(t, 4_000_000);
+        check(peak.get() >= 3, "it should have been on several connections before the cut, was on " + peak.get());
+        long had = t.done();
+        blackout = true;         // everything is cut off at once...
+        Thread.sleep(3500);      // ...for a few seconds
+        check(t.state == Task.RUNNING, "a short outage should not stop the download: " + t.state + " " + t.error);
+        blackout = false;
+        peak.set(0);
+        check(t.done() >= had, "progress went backwards during the outage");
+        delayMicros = 600;
+        await(t, Task.DONE, 120);
+        same(t);
+        check(peak.get() >= 3, "after the network came back only " + peak.get() + " connection(s) carried on");
+    }
+
+    /** The timing-sensitive cases again and again at random sizes and speeds, to shake out races. */
+    static void stress(int rounds) {
+        final Random rnd = new Random(1234);
+        for (int i = 0; i < rounds; i++) {
+            final int mb = 5 + rnd.nextInt(28), delay = rnd.nextInt(4) == 0 ? 0 : rnd.nextInt(600), conns = 2 + rnd.nextInt(15);
+            final int kind = i % 6;
+            final String[] names = {"one connection (403)", "one connection (page)", "works once", "limit of 2 (503)", "pauses", "drops"};
+            run("stress " + i + ": " + names[kind] + ", " + mb + " MB, " + conns + " connections, delay " + delay, () -> {
+                reset(mb, 1000 + rnd.nextInt(100000));
+                delayMicros = delay;
+                File r = fresh("stress");
+                Manager m = manager(r);
+                if (kind == 0 || kind == 1) {
+                    maxConnections = 1;
+                    refuseWith = kind == 0 ? 403 : 200;
+                } else if (kind == 2) {
+                    okLimit = 1;
+                } else if (kind == 3) {
+                    maxConnections = 2;
+                } else if (kind == 5) {
+                    dropEvery = 300_000 + rnd.nextInt(3_000_000);
+                }
+                Task t = add(m, r, "/file", conns);
+                if (kind == 4) {
+                    for (int k = 0; k < 12 && t.state != Task.DONE; k++) {
+                        Thread.sleep(rnd.nextInt(60));
+                        m.pause(t.id);
+                        if (t.state == Task.DONE) break;
+                        check(t.state == Task.PAUSED, "state " + t.state + " " + t.error);
+                        m.resume(t.id);
+                    }
+                }
+                await(t, Task.DONE, 180);
+                same(t);
+            });
+        }
     }
 
     static void unknownLength() throws Exception {

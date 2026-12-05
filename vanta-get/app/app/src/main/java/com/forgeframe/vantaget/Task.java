@@ -50,7 +50,8 @@ final class Task {
     int connections = 4;
     final List<Seg> segs = new ArrayList<>();
 
-    // Not saved: live figures for the screen.
+    // Not saved: live figures for the screen, and which Downloader is in charge of this task right now.
+    volatile Object owner;
     volatile long speed;
     volatile String note = "";
 

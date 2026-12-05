@@ -38,6 +38,8 @@ final class Http {
     static final class Info {
         long total = -1;
         boolean ranges;
+        /** The server said "save this as a file", so even an HTML type is a download, not a page to show. */
+        boolean attachment;
         String etag = "", lastModified = "", name = "", type = "", digestAlgo = "", digestValue = "";
     }
 
@@ -101,28 +103,32 @@ final class Http {
         throw new Fatal("The server answered with error " + code, false, false);
     }
 
-    /** Asks for the first byte only: enough to learn the size, the name and whether the server can resume. */
+    /** Asks for the first byte only: enough to learn the size and whether the server can resume, without downloading. */
     static Info probe(Task t) throws IOException {
         HttpURLConnection c = open(t, 0, 0);
         try {
             check(c);
-            Info i = new Info();
-            String range = c.getHeaderField("Content-Range");
-            if (c.getResponseCode() == 206 && range != null) {
-                long[] r = contentRange(range);
-                i.ranges = r != null && r[0] == 0 && r[2] > 0;
-                if (i.ranges) i.total = r[2];
-            }
-            if (!i.ranges) i.total = c.getContentLengthLong();
-            i.etag = nz(c.getHeaderField("ETag"));
-            i.lastModified = nz(c.getHeaderField("Last-Modified"));
-            i.type = nz(c.getContentType()).toLowerCase(Locale.US);
-            i.name = fileName(c.getHeaderField("Content-Disposition"), c.getURL().getPath());
-            readDigest(c, i);
-            return i;
+            return describe(c);
         } finally {
             c.disconnect();
         }
+    }
+
+    /** Reads what an answer to a request starting at byte 0 says about the file. The connection is left open. */
+    static Info describe(HttpURLConnection c) throws IOException {
+        Info i = new Info();
+        long[] r = c.getResponseCode() == 206 ? contentRange(c.getHeaderField("Content-Range")) : null;
+        if (r != null && r[0] != 0) throw new Fatal("The server sent a different part of the file than was asked for", false, false);
+        i.ranges = r != null && r[2] > 0;
+        i.total = i.ranges ? r[2] : c.getContentLengthLong();
+        i.etag = nz(c.getHeaderField("ETag"));
+        i.lastModified = nz(c.getHeaderField("Last-Modified"));
+        i.type = nz(c.getContentType()).toLowerCase(Locale.US);
+        String disposition = c.getHeaderField("Content-Disposition");
+        i.attachment = disposition != null && disposition.toLowerCase(Locale.US).matches(".*(attachment|filename).*");
+        i.name = fileName(disposition, c.getURL().getPath());
+        readDigest(c, i);
+        return i;
     }
 
     private static void readDigest(HttpURLConnection c, Info i) {
