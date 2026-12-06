@@ -83,6 +83,30 @@ document.getElementById('get').onclick = function () {
 AD = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>ADVERT</title></head>
 <body style="background:#c00;color:#fff;font:30px sans-serif;padding:20px"><h1>ADVERT PAGE</h1><p>You should never see this.</p></body></html>"""
 
+# Things a page asks the browser to draw for it, and two more kinds of window.
+EXTRAS = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Extras page</title>
+<style>body{font:18px sans-serif;padding:12px} button,a.big,select{display:block;font-size:22px;padding:14px;margin:10px 0;width:100%;box-sizing:border-box} p{margin:8px 0}</style>
+</head><body>
+<h1>Extras page</h1>
+<select id="pick"><option>Quality low</option><option>Quality medium</option><option>Quality high</option></select>
+<p id="picked">picked nothing yet</p>
+<button id="say">Show a message</button>
+<p id="said">no message yet</p>
+<button id="blank">Advert in an empty window</button>
+<p id="blankpop">no empty window yet</p>
+<a class="big" target="_blank" href="/mirror.html?same">Same-site new tab</a>
+<script>
+document.getElementById('pick').onchange = function () { document.getElementById('picked').textContent = 'picked: ' + this.value; };
+document.getElementById('say').onclick = function () { alert('Message from the page'); document.getElementById('said').textContent = 'message was closed'; };
+document.getElementById('blank').onclick = function () {
+  // Another thing these sites do: open an empty window first, then send it to the advert.
+  var w = window.open('', '_blank');
+  document.getElementById('blankpop').textContent = w ? 'page believes its empty window opened' : 'page saw its empty window refused';
+  if (w) w.location = 'OTHER/ad.html';
+};
+</script></body></html>""".replace("OTHER", OTHER)
+
 MIRROR = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mirror page</title></head>
 <body style="font:22px sans-serif;padding:20px"><h1>Mirror page content</h1><p>A real link opened this in its own tab.</p></body></html>"""
 
@@ -118,6 +142,8 @@ class Site(http.server.BaseHTTPRequestHandler):
             return self.page(AD)
         if path == "/mirror.html":
             return self.page(MIRROR)
+        if path == "/extras.html":
+            return self.page(EXTRAS)
         if path == "/sha":
             return self.page(json.dumps({p: [len(b), hashlib.sha256(b).hexdigest()] for p, (b, _) in FILES.items()}), kind="application/json")
         if path == "/stats":

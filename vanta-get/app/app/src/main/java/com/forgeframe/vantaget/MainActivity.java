@@ -71,8 +71,16 @@ public final class MainActivity extends Activity implements Manager.Listener {
         super.onCreate(saved);
         buildUi();
         if (App.manager.busy()) DownloadService.ensure(this); // downloads that were cut off carry on
-        handle(getIntent());
-        showCrash();
+        // It is a browser first: unless a link was shared to it, the app opens on the browser, and the list of
+        // downloads is one tap away.
+        if (!handle(getIntent())) showBrowser(null);
+        showLastExit();
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (browser != null) App.runtime().configurationChanged(c); // dark mode, text size, language
     }
 
     @Override
@@ -162,24 +170,15 @@ public final class MainActivity extends Activity implements Manager.Listener {
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText(label, text));
     }
 
-    /** If the app crashed last time, say so and offer the report, ready to paste. */
-    private void showCrash() {
-        File f = App.crashFile();
-        if (!f.isFile()) return;
-        String text;
-        try {
-            text = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            text = "";
-        }
-        f.delete();
-        if (text.isEmpty()) return;
-        final String report = text + "\n--- recent activity ---\n" + Log.read();
-        overlay.confirm("Vanta Get crashed last time", "A report of exactly where it broke was saved. Copy it and paste it to whoever is fixing the app.",
+    /** If the app went away by itself last time, say so and offer the report, ready to paste. */
+    private void showLastExit() {
+        final String what = App.lastBadExit();
+        if (what == null) return;
+        overlay.confirm("Vanta Get closed by itself last time", what + " A report of what Android and the app recorded is ready. Copy it and paste it to whoever is fixing the app.",
                 "Copy the report", false, new Runnable() {
                     @Override
                     public void run() {
-                        copy("Vanta Get crash report", report);
+                        copy("Vanta Get report", App.report());
                         overlay.toast("Report copied: paste it into the chat");
                     }
                 });
@@ -191,15 +190,28 @@ public final class MainActivity extends Activity implements Manager.Listener {
         dirty = true;
     }
 
-    /** Chrome's Share sends the link as plain text, sometimes with the page title around it. */
-    private void handle(Intent i) {
-        if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
+    /**
+     * What another app sent: a link to open (the app is offered wherever a browser is), or a link shared to be
+     * downloaded. Chrome's Share sends the link as plain text, sometimes with the page title around it.
+     * True if there was something and it has been dealt with.
+     */
+    private boolean handle(Intent i) {
+        if (i == null) return false;
+        if (Intent.ACTION_VIEW.equals(i.getAction())) {
+            String url = i.getDataString();
+            i.setAction(Intent.ACTION_MAIN); // don't open the same link again when the screen is rebuilt
+            if (url == null || !Popups.isWeb(url)) return false;
+            showBrowser(url);
+            return true;
+        }
+        if (!Intent.ACTION_SEND.equals(i.getAction())) return false;
         String text = i.getStringExtra(Intent.EXTRA_TEXT);
         i.setAction(Intent.ACTION_MAIN); // don't offer the same link again when the screen is rebuilt
         if (browserShowing()) hideBrowser();
         String url = firstUrl(text);
         if (url == null) overlay.message("No link found", "What was shared doesn't contain a web address.");
         else addSheet(url);
+        return true;
     }
 
     private static String firstUrl(String text) {
@@ -886,12 +898,7 @@ public final class MainActivity extends Activity implements Manager.Listener {
         runs.add(new Runnable() {
             @Override
             public void run() {
-                StringBuilder b = new StringBuilder(App.about()).append("\n");
-                for (Task t : App.manager.list()) {
-                    b.append("[").append(t.state).append("] ").append(t.name).append(" · ").append(t.done()).append(" of ").append(t.total)
-                            .append(" · resume=").append(t.ranges).append(" · ").append(t.error).append("\n");
-                }
-                copy("Vanta Get log", b + "--- activity ---\n" + Log.read());
+                copy("Vanta Get log", App.report());
                 overlay.toast("Log copied: paste it into the chat");
             }
         });
@@ -904,8 +911,10 @@ public final class MainActivity extends Activity implements Manager.Listener {
                     v = " " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                 } catch (Exception ignored) {
                 }
-                overlay.message("Vanta Get" + v, "Downloads big files without breaking them: it resumes only when the server proves it is the same file at the same place, "
-                        + "retries by itself when the connection drops, and splits a file across several connections.\n\nNo ads. No account.");
+                overlay.message("Vanta Get" + v, "A browser with a download manager in it. Pop-up adverts are kept away without touching the page you are on. "
+                        + "Downloads resume only when the server proves it is the same file at the same place, retry by themselves when the connection drops, "
+                        + "and are split across several connections.\n\nNo ads. No account.\n\nPages are drawn by Mozilla's " + App.engine()
+                        + ", the engine of Firefox, used under the Mozilla Public License 2.0. Its source is at github.com/mozilla-firefox/firefox.");
             }
         });
         overlay.menu(null, null, labels.toArray(new String[0]), runs.toArray(new Runnable[0]));

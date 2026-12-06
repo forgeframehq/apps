@@ -189,16 +189,36 @@ public class DeviceTest {
         assertTrue("the app should be in front", front[0] instanceof MainActivity);
         Field b = MainActivity.class.getDeclaredField("browser");
         b.setAccessible(true);
-        Object browser = b.get(front[0]);
-        Field c = Browser.class.getDeclaredField("current");
-        c.setAccessible(true);
-        final Browser.Tab tab = (Browser.Tab) c.get(browser);
+        final Browser browser = (Browser) b.get(front[0]);
         InstrumentationRegistry.getInstrumentation().runOnMainSync(new Runnable() {
             @Override
             public void run() {
-                tab.view.loadUrl("chrome://crash");
+                browser.crashPageForTest();
             }
         });
+    }
+
+    /** Something on a page, found by what it says or by what a screen reader would call it. */
+    private UiObject2 onPage(String words, long ms, String what) {
+        long until = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < until) {
+            UiObject2 o = d.findObject(By.textContains(words));
+            if (o == null) o = d.findObject(By.descContains(words));
+            if (o != null) return o;
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException ignored) {
+            }
+        }
+        fail(what + " never appeared. On screen: " + screen());
+        return null;
+    }
+
+    private void typeAddress(String url) {
+        UiObject2 address = need(By.clazz("android.widget.EditText"), 5000, "the address bar");
+        address.click();
+        address.setText(url);
+        d.pressEnter();
     }
 
     private void addLink(String url) {
@@ -239,25 +259,28 @@ public class DeviceTest {
     private void walk() throws Exception {
         JSONObject shas = new JSONObject(get(site + "/sha"));
 
-        step("the app opens on an empty list");
+        step("the app opens on the browser's start page");
         Intent launch = app.getPackageManager().getLaunchIntentForPackage(PKG);
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        long began = System.currentTimeMillis();
         app.startActivity(launch);
-        need(By.text("No downloads yet"), 20000, "the empty list");
+        need(By.text("Vanta Get browser"), 90000, "the browser's start page");
+        note("   on screen " + (System.currentTimeMillis() - began) + " ms after launch");
         Thread.sleep(1200); // let the first frame be drawn before taking its picture
-        shot("list");
-
-        step("the browser opens on its start page");
-        tap(By.text("Browser"), "the Browser button");
-        need(By.text("Vanta Get browser"), 10000, "the browser's start page");
         shot("browser-start");
 
+        step("the list of downloads is one tap away, and empty");
+        tap(By.text("Downloads"), "the Downloads button");
+        need(By.text("No downloads yet"), 10000, "the empty list");
+        shot("list");
+        tap(By.text("Browser"), "the Browser button");
+        need(By.text("Vanta Get browser"), 10000, "the browser's start page again");
+
         step("typing an address loads the timer page");
-        UiObject2 address = need(By.clazz("android.widget.EditText"), 5000, "the address bar");
-        address.click();
-        address.setText(site + "/timer.html");
-        d.pressEnter();
-        need(By.text("Timer page"), 20000, "the timer page");
+        began = System.currentTimeMillis();
+        typeAddress(site + "/timer.html");
+        need(By.text("Timer page"), 90000, "the timer page");
+        note("   first page on screen " + (System.currentTimeMillis() - began) + " ms after pressing Go");
         String token = token();
         note("   page session " + token);
         shot("timer-counting");
@@ -285,8 +308,12 @@ public class DeviceTest {
         assertEquals("the page must not have been reloaded", token, token());
         assertTrue("back to one tab. On screen: " + screen(), has(By.desc("1 tab open"), 3000));
 
-        step("a real link that opens a new tab gets a tab; Back returns to the untouched page");
+        step("a link to another site that asks for a new window is held back the same way, one tap from opening");
         tap(By.text("Mirror link"), "the Mirror link");
+        assertTrue("the Blocked a pop-up notice should show. On screen: " + screen(), has(By.textContains("Blocked a pop-up"), 8000));
+        assertTrue("the page must stay. On screen: " + screen(), has(By.textContains("Countdown finished"), 2000));
+        assertTrue("still one tab", has(By.desc("1 tab open"), 2000));
+        tap(By.text("Open it"), "Open it");
         need(By.textContains("Mirror page content"), 15000, "the mirror page in its own tab");
         assertTrue("two tabs should be open. On screen: " + screen(), has(By.desc("2 tabs open"), 3000));
         shot("new-tab");
@@ -371,12 +398,44 @@ public class DeviceTest {
         step("the page's process dies (as when a heavy page runs out of memory): the app survives and reloads the page");
         crashThePage();
         Thread.sleep(2500);
-        need(By.text("Timer page"), 20000, "the timer page, loaded again after its process died");
+        need(By.text("Timer page"), 40000, "the timer page, loaded again after its process died");
         String after = token();
         assertTrue("the page should have been loaded afresh (session " + token + " before, " + after + " after)", !after.equals(token));
         assertTrue("still one tab. On screen: " + screen(), has(By.desc("1 tab open"), 3000));
         note("   the app survived; the page was reloaded (session " + token + " -> " + after + ")");
         shot("after-page-crash");
+
+        step("what a page asks the browser to draw: a drop-down list and a message box");
+        tap(By.desc("New tab"), "the new tab button");
+        typeAddress(site + "/extras.html");
+        need(By.text("Extras page"), 40000, "the extras page");
+        onPage("Quality low", 8000, "the page's drop-down list").click();
+        need(By.clazz("android.widget.TextView").text("Quality high"), 8000, "the list of choices");
+        shot("drop-down");
+        tap(By.clazz("android.widget.TextView").text("Quality high"), "a choice in the list");
+        assertTrue("the page should have been told the choice. On screen: " + screen(), has(By.textContains("picked: Quality high"), 6000));
+        tap(By.text("Show a message"), "the button that makes the page show a message");
+        need(By.textContains("Message from the page"), 8000, "the page's message");
+        shot("page-message");
+        tap(By.text("OK"), "OK");
+        assertTrue("the page should carry on after its message is closed. On screen: " + screen(), has(By.textContains("message was closed"), 6000));
+
+        step("an advert sent to an empty window is blocked too; the site's own new window becomes a tab");
+        tap(By.text("Advert in an empty window"), "the button that opens an empty window and sends it to an advert");
+        assertTrue("the Blocked a pop-up notice should show. On screen: " + screen(), has(By.textContains("Blocked a pop-up"), 10000));
+        assertTrue("the advert must not be on screen", !has(By.textContains("ADVERT PAGE"), 1500));
+        assertTrue("the page stays. On screen: " + screen(), has(By.text("Extras page"), 2000));
+        note("   the page itself reports: " + (has(By.textContains("believes its empty window opened"), 1000) ? "it believes its empty window opened" : "it saw its empty window refused"));
+        assertTrue("two tabs", has(By.desc("2 tabs open"), 2000));
+        tap(By.text("Same-site new tab"), "a link to the same site that asks for a new window");
+        need(By.textContains("Mirror page content"), 15000, "the same site's page in a tab of its own");
+        assertTrue("three tabs. On screen: " + screen(), has(By.desc("3 tabs open"), 3000));
+        d.pressBack();
+        need(By.text("Extras page"), 8000, "the extras page again");
+        tap(By.desc("2 tabs open"), "the tabs button");
+        tap(By.desc("Close tab Extras page"), "the close button of the extras tab");
+        need(By.textContains("Countdown finished"), 15000, "the timer page, the one tab left");
+        assertTrue("one tab left. On screen: " + screen(), has(By.desc("1 tab open"), 5000));
 
         step("a slow download is paused half way and resumed");
         tap(By.text("Downloads"), "the Downloads button");

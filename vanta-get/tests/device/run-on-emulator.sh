@@ -17,7 +17,8 @@ adb shell am instrument -w \
 adb exec-out run-as com.forgeframe.vantaget sh -c 'cd files && tar cf - shots 2>/dev/null' > "$out/shots.tar" || true
 (cd "$out" && tar xf shots.tar --strip-components=1 2>/dev/null; rm -f shots.tar) || true
 adb exec-out run-as com.forgeframe.vantaget cat files/log.txt > "$out/app-activity-log.txt" 2>/dev/null || true
-adb logcat -d -v time -s VGET-TEST:V AndroidRuntime:E > "$out/logcat.txt" 2>/dev/null || true
+adb exec-out run-as com.forgeframe.vantaget cat files/engine-crashes.txt > "$out/engine-crashes.txt" 2>/dev/null || true
+adb logcat -d -v time -s VGET-TEST:V AndroidRuntime:E GeckoRuntime:V GeckoThread:W GeckoProcessManager:V GeckoCrashHandler:V Gecko:E libc:F DEBUG:F 2>/dev/null | tail -c 400000 > "$out/logcat.txt" || true
 adb shell ls -l /sdcard/Download > "$out/download-folder.txt" 2>&1 || true
 adb shell dumpsys package com.google.android.webview 2>/dev/null | grep -m1 versionName > "$out/webview-version.txt" || true
 cp "$RUNNER_TEMP/site.log" "$out/site-log.txt" 2>/dev/null || true

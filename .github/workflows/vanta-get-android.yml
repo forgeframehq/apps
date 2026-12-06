@@ -4,13 +4,17 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['vanta-get/app/**', 'vanta-get/tests/**', '.github/workflows/vanta-get-android.yml']
+    paths: ['vanta-get/app/**', 'vanta-get/tests/**', 'vanta-get/engine.txt', '.github/workflows/vanta-get-android.yml']
 
 permissions:
-  contents: write  # lets the job attach the APK (or the build errors) to a release
+  contents: write  # lets the jobs attach the APK, the build errors and the emulator's results to releases
 
+# Three jobs. "apk" builds the app for phones. "device" uses a debug build of the same code on an Android
+# emulator. "publish" puts the APK on the download link only if both passed, so a build that failed the
+# walk-through never replaces the one Sudhi has.
 jobs:
   apk:
+    name: Build the APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -38,16 +42,13 @@ jobs:
         run: |
           set -o pipefail
           gradle assembleRelease --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/build.log"
-      - name: Attach the APK to the "vanta-get-latest" release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/VantaGet.apk"
-          unzip -l "$RUNNER_TEMP/VantaGet.apk" | grep -E "classes" > "$RUNNER_TEMP/apk-contents.txt" || true
-          ls -l "$RUNNER_TEMP/VantaGet.apk" >> "$RUNNER_TEMP/apk-contents.txt"
-          gh release view vanta-get-latest >/dev/null 2>&1 || gh release create vanta-get-latest --target "$GITHUB_SHA" --title "Vanta Get (latest build)" --notes "Download manager for Android phones. Download VantaGet.apk."
-          gh release edit vanta-get-latest --notes "Download manager for Android phones. Build ${{ github.run_number }} from ${GITHUB_SHA::7}. Download VantaGet.apk."
-          gh release upload vanta-get-latest "$RUNNER_TEMP/VantaGet.apk" "$RUNNER_TEMP/apk-contents.txt" --clobber
+      - name: Hand the APK to the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: vanta-get/app/app/build/outputs/apk/release/app-release.apk
+          retention-days: 3
+          compression-level: 0
       # Action artifacts cannot be downloaded from a Claude session, so failed-build output goes on a release too.
       - name: Publish the build errors
         if: failure()
@@ -101,6 +102,10 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 8G
+          cores: 3
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: bash vanta-get/tests/device/run-on-emulator.sh "$RUNNER_TEMP/device"
       - name: Publish what the emulator saw
@@ -117,3 +122,24 @@ jobs:
           # Clear out the last run's files first, so an old screenshot can't be mistaken for a new one.
           for a in $(gh release view vanta-get-device --json assets --jq '.assets[].name'); do gh release delete-asset vanta-get-device "$a" -y || true; done
           gh release upload vanta-get-device "$RUNNER_TEMP/device"/* --clobber
+
+  publish:
+    name: Put the APK on the download link
+    needs: [apk, device]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+      - name: Attach the APK to the "vanta-get-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv app-release.apk VantaGet.apk
+          unzip -l VantaGet.apk | grep -E "classes|\.so$|omni" > apk-contents.txt || true
+          ls -l VantaGet.apk >> apk-contents.txt
+          gh release view vanta-get-latest >/dev/null 2>&1 || gh release create vanta-get-latest --target "$GITHUB_SHA" --title "Vanta Get (latest build)" --notes "Browser with a download manager for Android phones. Download VantaGet.apk."
+          gh release edit vanta-get-latest --notes "Browser with a download manager for Android phones. Build ${{ github.run_number }} from ${GITHUB_SHA::7}, passed on the emulator. Download VantaGet.apk."
+          gh release upload vanta-get-latest VantaGet.apk apk-contents.txt --clobber

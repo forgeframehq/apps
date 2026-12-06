@@ -56,6 +56,7 @@ final class Overlay {
 
     private final ViewGroup behind;
     private View focusBefore;
+    private Runnable onClosed;
 
     /** "behind" is the page under the sheets: the remote cannot wander into it while a sheet is open. */
     Overlay(Activity a, FrameLayout host, ViewGroup behind) {
@@ -90,6 +91,19 @@ final class Overlay {
         behind.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         if (focusBefore != null && focusBefore.isAttachedToWindow()) focusBefore.requestFocus();
         focusBefore = null;
+        // Told a moment later, so a button that closed the sheet has done its own work first.
+        Runnable gone = onClosed;
+        onClosed = null;
+        if (gone != null) handler.post(gone);
+    }
+
+    /**
+     * Runs once after the sheet that is open now has gone, however it went: a button, Back, a tap outside,
+     * or another sheet taking its place. For whoever is waiting on an answer and must not wait for ever.
+     */
+    void whenClosed(Runnable r) {
+        if (current == null) handler.post(r);
+        else onClosed = r;
     }
 
     private LinearLayout open(String title, String sub, boolean lock) {

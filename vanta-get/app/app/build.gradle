@@ -5,9 +5,14 @@ plugins {
 // GitHub passes the run number in, so every build has a higher version and installs over the last one.
 def buildNumber = (System.getenv("BUILD_NUMBER") ?: "1") as int
 
+// The browser engine. Its major version is pinned in vanta-get/engine.txt ("161."); every build takes the
+// newest release of that major, which is how the engine's security fixes reach the app. Raise the number
+// about once a month, after checking Mozilla's GeckoView changelog for changes to the API used in Browser.java.
+def engine = rootProject.file('../engine.txt').text.trim() + '+'
+
 android {
     namespace 'com.forgeframe.vantaget'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId 'com.forgeframe.vantaget'
@@ -35,7 +40,23 @@ android {
         release {
             minifyEnabled false
             signingConfig signingConfigs.sideload
+            // The engine is native code, about 180 MB of it per kind of processor. Phones are arm64.
+            ndk { abiFilters 'arm64-v8a' }
         }
+        debug {
+            // The debug build exists for the emulator the walk-through runs on, which is x86_64.
+            ndk { abiFilters 'x86_64' }
+        }
+    }
+
+    packaging {
+        // Compress the engine inside the APK (Android unpacks it on install): the download is about half the size.
+        jniLibs { useLegacyPackaging true }
+    }
+
+    androidResources {
+        // The engine reads this archive of its own scripts straight out of the APK.
+        noCompress 'ja'
     }
 
     compileOptions {
@@ -50,6 +71,10 @@ android {
 }
 
 dependencies {
+    // Mozilla's GeckoView: Firefox's engine as a library (MPL 2.0). One package per kind of processor.
+    releaseImplementation "org.mozilla.geckoview:geckoview-arm64-v8a:${engine}"
+    debugImplementation "org.mozilla.geckoview:geckoview-x86_64:${engine}"
+
     // Only for the on-device walk-through (src/androidTest, run on an emulator by the workflow).
     // Nothing from here ships in the app itself.
     androidTestImplementation 'androidx.test:runner:1.5.2'

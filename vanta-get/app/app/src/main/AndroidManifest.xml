@@ -6,6 +6,8 @@
     <!-- Keeps downloads going with the screen off and the app in the background. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- For the few seconds in which the browser engine's crash note is written down (EngineCrashes). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Android 11+ lets an app write its own files into Download without any permission; older versions need this. -->
@@ -32,6 +34,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Links tapped in other apps: Vanta Get is offered wherever a browser is, and can be the default one. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
             <!-- Chrome: long-press a link, Share, Vanta Get -->
             <intent-filter android:label="Download with Vanta Get">
                 <action android:name="android.intent.action.SEND" />
@@ -44,6 +54,17 @@
             android:name=".DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Started by the browser engine, in a process of its own, when one of its processes crashes. -->
+        <service
+            android:name=".EngineCrashes"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":crash">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Writes down why the browser engine stopped, so the user can copy it into a report" />
+        </service>
 
         <provider
             android:name=".FilesProvider"
