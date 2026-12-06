@@ -415,7 +415,17 @@ public class DeviceTest {
         tap(By.desc("New tab"), "the new tab button");
         typeAddress(site + "/extras.html");
         need(By.text("Extras page"), 40000, "the extras page");
-        onPage("Quality low", 8000, "the page's drop-down list").click();
+        // The engine does not say what a closed drop-down list holds, so it is found by what it is, or failing
+        // that by where it is: just above the line of text under it.
+        UiObject2 list = d.findObject(By.clazz("android.widget.Spinner"));
+        if (list == null) list = d.findObject(By.textContains("Quality low"));
+        if (list != null) {
+            list.click();
+        } else {
+            android.graphics.Rect under = need(By.text("picked nothing yet"), 5000, "the line under the drop-down list").getVisibleBounds();
+            d.click(under.centerX(), under.top - Math.round(38 * app.getResources().getDisplayMetrics().density));
+            note("   (the drop-down list was tapped by position)");
+        }
         need(By.clazz("android.widget.TextView").text("Quality high"), 8000, "the list of choices");
         shot("drop-down");
         tap(By.clazz("android.widget.TextView").text("Quality high"), "a choice in the list");
