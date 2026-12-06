@@ -76,15 +76,42 @@ public class DeviceTest {
         d.takeScreenshot(new File(shots, String.format("%02d-%s.png", n, name)), 0.5f, 90);
     }
 
+    /**
+     * On a busy build machine the emulator's own launcher sometimes hangs, and Android puts an "isn't
+     * responding" box over everything. It has nothing to do with the app; it is told to wait.
+     */
+    private void clearSystemBoxes() {
+        try {
+            if (!d.hasObject(By.textContains("isn't responding"))) return;
+            UiObject2 wait = d.findObject(By.text("Wait"));
+            if (wait == null) return;
+            note("   (Android's own \"isn't responding\" box was in the way and was dismissed)");
+            wait.click();
+            d.waitForIdle(1000);
+        } catch (Exception ignored) {
+        }
+    }
+
     private UiObject2 need(BySelector s, long ms, String what) {
-        UiObject2 o = d.wait(Until.findObject(s), ms);
-        if (o == null) fail(what + " never appeared. On screen: " + screen());
-        return o;
+        long until = System.currentTimeMillis() + ms;
+        while (true) {
+            UiObject2 o = d.wait(Until.findObject(s), Math.max(200, Math.min(2500, until - System.currentTimeMillis())));
+            if (o != null) return o;
+            clearSystemBoxes();
+            if (System.currentTimeMillis() >= until) break;
+        }
+        fail(what + " never appeared. On screen: " + screen());
+        return null;
     }
 
     private boolean has(BySelector s, long ms) {
-        Boolean b = d.wait(Until.hasObject(s), ms);
-        return b != null && b;
+        long until = System.currentTimeMillis() + ms;
+        while (true) {
+            Boolean b = d.wait(Until.hasObject(s), Math.max(200, Math.min(2500, until - System.currentTimeMillis())));
+            if (b != null && b) return true;
+            clearSystemBoxes();
+            if (System.currentTimeMillis() >= until) return false;
+        }
     }
 
     private boolean gone(BySelector s, long ms) {
@@ -101,6 +128,7 @@ public class DeviceTest {
     private String screen() {
         StringBuilder b = new StringBuilder();
         try {
+            if (!d.hasObject(By.pkg(PKG))) b.append("(the app is not what is in front: ").append(d.getCurrentPackageName()).append(") ");
             for (UiObject2 o : d.findObjects(By.pkg(PKG))) {
                 String t = o.getText(), c = o.getContentDescription();
                 if (t != null && !t.isEmpty()) b.append('[').append(t).append("] ");
