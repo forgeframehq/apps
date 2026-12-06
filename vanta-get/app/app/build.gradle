@@ -12,7 +12,9 @@ def engine = rootProject.file('../engine.txt').text.trim() + '+'
 
 android {
     namespace 'com.forgeframe.vantaget'
-    compileSdk 36
+    // 37 because the browser engine and the libraries it brings are built against it. It only decides which
+    // Android APIs the code may mention; targetSdk below is what decides how Android treats the app.
+    compileSdk 37
 
     defaultConfig {
         applicationId 'com.forgeframe.vantaget'
@@ -41,11 +43,11 @@ android {
             minifyEnabled false
             signingConfig signingConfigs.sideload
             // The engine is native code, about 180 MB of it per kind of processor. Phones are arm64.
-            ndk { abiFilters 'arm64-v8a' }
+            ndk { abiFilters.add('arm64-v8a') }
         }
         debug {
             // The debug build exists for the emulator the walk-through runs on, which is x86_64.
-            ndk { abiFilters 'x86_64' }
+            ndk { abiFilters.add('x86_64') }
         }
     }
 
