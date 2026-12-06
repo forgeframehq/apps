@@ -761,7 +761,8 @@ final class Browser {
         public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, GeckoSession.NavigationDelegate.LoadRequest r) {
             try {
                 final String url = nz(r.uri);
-                if (!loadable(url)) {
+                // No address at all is a page asking for an empty window, which it will fill in a moment.
+                if (!url.isEmpty() && !loadable(url)) {
                     Log.add("BROWSER ignored a link out of the browser: " + Log.where(url));
                     return GeckoResult.deny();
                 }
@@ -930,6 +931,11 @@ final class Browser {
             } catch (Throwable e) {
                 oops("a download starting", e);
             }
+        }
+
+        @Override
+        public void onFirstContentfulPaint(GeckoSession s) {
+            if (App.debuggable()) Log.add("BROWSER first paint of " + Log.where(t.url));
         }
 
         @Override
