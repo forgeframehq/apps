@@ -90,7 +90,6 @@ final class Browser {
         int pages;
         /** Locked: whatever this page tries to navigate to opens in a new tab instead. */
         boolean locked;
-        String lockedUrl = "";
         /** The engine's own record of the tab (its back and forward pages, how far down it was scrolled). */
         String state;
         long lastCrash, dialogAt;
@@ -632,13 +631,20 @@ final class Browser {
     private void stepBack() {
         Tab t = current;
         if (t == null) return;
-        if (t.session != null && t.canBack) t.session.goBack();
-        else if (t.parent != null && tabs.contains(t.parent)) closeTab(t);
+        if (t.session != null && t.canBack) {
+            t.locked = false; // leaving a locked page yourself unlocks it
+            t.session.goBack();
+        } else if (t.parent != null && tabs.contains(t.parent)) {
+            closeTab(t);
+        }
     }
 
     private void stepForward() {
         Tab t = current;
-        if (t != null && t.session != null && t.canForward) t.session.goForward();
+        if (t != null && t.session != null && t.canForward) {
+            t.locked = false;
+            t.session.goForward();
+        }
     }
 
     /** Back button. False means there was nothing to go back to and the browser should step aside. */
@@ -654,6 +660,7 @@ final class Browser {
             return true;
         }
         if (t.session != null && t.canBack) {
+            t.locked = false; // leaving a locked page yourself unlocks it
             t.session.goBack();
             return true;
         }
@@ -758,6 +765,10 @@ final class Browser {
                     Log.add("BROWSER ignored a link out of the browser: " + Log.where(url));
                     return GeckoResult.deny();
                 }
+                if (App.debuggable()) {
+                    Log.add("BROWSER load asked: " + Log.where(url) + (r.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW ? " new window" : "")
+                            + (r.isRedirect ? " redirect" : "") + (r.isDirectNavigation ? " by the app" : "") + (r.hasUserGesture ? " tapped" : "") + (t.locked ? " (page locked)" : ""));
+                }
                 // A new window comes back through onNewSession, where it is decided what it becomes.
                 if (r.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) return GeckoResult.allow();
                 if (t.locked && !r.isRedirect && !r.isDirectNavigation && Popups.isWeb(url) && !samePage(url, t.url)) {
@@ -828,7 +839,8 @@ final class Browser {
         @Override
         public void onPageStart(GeckoSession s, String url) {
             try {
-                if (t.locked && Popups.isWeb(nz(url)) && !samePage(url, t.lockedUrl)) t.locked = false; // the user took this tab somewhere else
+                // Not the place to decide anything about where the page may go: the engine announces a page is
+                // starting before it asks (onLoadRequest) whether it may.
                 t.loading = true;
                 t.progress = 5;
                 t.slow = 0;
@@ -1599,7 +1611,6 @@ final class Browser {
                 @Override
                 public void run() {
                     t.locked = !t.locked;
-                    t.lockedUrl = t.url;
                     sync();
                     if (t.locked) overlay.toast("Locked. This page and its countdown stay, whatever it opens.");
                 }

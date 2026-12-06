@@ -283,6 +283,7 @@ public class DeviceTest {
         note("   first page on screen " + (System.currentTimeMillis() - began) + " ms after pressing Go");
         String token = token();
         note("   page session " + token);
+        Thread.sleep(1500); // the page can be read a moment before it is painted
         shot("timer-counting");
 
         step("the countdown finishes");
