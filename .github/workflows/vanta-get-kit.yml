@@ -1,0 +1,55 @@
+name: Vanta Get - engine kit
+
+# Vanta Get's browser runs on Firefox's engine (GeckoView), which comes from Mozilla's package server.
+# A Claude session cannot reach that server. This job fetches the engine's class files (the API the app
+# is written against), its dependency list and its manifest, and puts them on the "vanta-get-kit"
+# release, so the app's code can be compile-checked in a session before a full build.
+# It runs again whenever the engine version in vanta-get/engine.txt changes.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/vanta-get-kit.yml', 'vanta-get/engine.txt']
+
+permissions:
+  contents: write
+
+jobs:
+  kit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the engine's class files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          want=$(tr -d '[:space:]' < vanta-get/engine.txt)
+          base=https://maven.mozilla.org/maven2/org/mozilla/geckoview
+          mkdir kit && cd kit
+          # Which packages exist, and the newest build of each.
+          for a in geckoview geckoview-arm64-v8a geckoview-x86_64 geckoview-armeabi-v7a geckoview-omni geckoview-omni-arm64-v8a; do
+            code=$(curl -sL -o "meta-$a.xml" -w '%{http_code}' "$base/$a/maven-metadata.xml" || true)
+            newest=$(grep -o '<version>[^<]*</version>' "meta-$a.xml" 2>/dev/null | sed 's/<[^>]*>//g' | sort -V | tail -1 || true)
+            echo "$a: HTTP $code, newest $newest" | tee -a packages.txt
+          done
+          art=""
+          for a in geckoview-arm64-v8a geckoview; do
+            if grep -q '<version>' "meta-$a.xml" 2>/dev/null; then art=$a; break; fi
+          done
+          test -n "$art"
+          grep -o '<version>[^<]*</version>' "meta-$art.xml" | sed 's/<[^>]*>//g' | sort -V > versions.txt
+          v=$(grep "^$want" versions.txt | tail -1)
+          echo "$art $v" | tee version.txt
+          curl -fsSL -o engine.aar "$base/$art/$v/$art-$v.aar"
+          curl -fsSL -o geckoview.pom "$base/$art/$v/$art-$v.pom"
+          unzip -l engine.aar > aar-contents.txt
+          unzip -p engine.aar classes.jar > geckoview-classes.jar
+          unzip -p engine.aar AndroidManifest.xml > aar-manifest.xml
+          tail -30 versions.txt > newest-versions.txt
+          rm engine.aar meta-*.xml versions.txt
+          ls -l
+          gh release view vanta-get-kit >/dev/null 2>&1 || gh release create vanta-get-kit --target "$GITHUB_SHA" --prerelease --title "Vanta Get engine kit" --notes "Class files of Mozilla's GeckoView (MPL 2.0; source: https://github.com/mozilla-firefox/firefox) for compile checks in a session. Not an app."
+          gh release upload vanta-get-kit ./* --clobber
