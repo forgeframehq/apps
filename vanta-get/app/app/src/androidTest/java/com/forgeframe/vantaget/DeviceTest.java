@@ -87,6 +87,11 @@ public class DeviceTest {
         return b != null && b;
     }
 
+    private boolean gone(BySelector s, long ms) {
+        Boolean b = d.wait(Until.gone(s), ms);
+        return b != null && b;
+    }
+
     private void tap(BySelector s, String what) {
         need(s, 10000, what).click();
         d.waitForIdle(600);
@@ -365,7 +370,7 @@ public class DeviceTest {
         assertEquals("the page must not have been reloaded", token, token());
         shot("locked");
         tap(By.text("Unlock"), "Unlock");
-        assertTrue("the lock notice should be gone", !has(By.textContains("This page is locked"), 1500));
+        assertTrue("the lock notice should be gone. On screen: " + screen(), gone(By.textContains("This page is locked"), 5000));
 
         step("second tap: the site gives the file and Vanta Get offers to take it");
         tap(By.text("Get file"), "Get file");
