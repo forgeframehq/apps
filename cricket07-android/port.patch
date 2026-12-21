@@ -1,0 +1,262 @@
+diff --git a/host/core.c b/host/core.c
+index 8d64055..e11e23f 100644
+--- a/host/core.c
++++ b/host/core.c
+@@ -198,7 +198,16 @@ static void view_protect(uint32_t a, uint32_t len, int prot) { mprotect(HP(a), (
+ static void view_check_fault(int sig, siginfo_t *si, void *uc) {
+     uintptr_t p = (uintptr_t)si->si_addr;
+     Dl_info di = { 0 };
+-    dladdr((void *)((ucontext_t *)uc)->uc_mcontext->__ss.__pc, &di);
++    #if defined(__APPLE__)
++    void *pc = (void *)((ucontext_t *)uc)->uc_mcontext->__ss.__pc;
++#elif defined(__aarch64__)
++    void *pc = (void *)((ucontext_t *)uc)->uc_mcontext.pc;
++#elif defined(__x86_64__)
++    void *pc = (void *)((ucontext_t *)uc)->uc_mcontext.gregs[REG_RIP];
++#else
++    void *pc = NULL;
++#endif
++    dladdr(pc, &di);
+     for (int i = 0; i < g_nviews; i++)
+         if (g_views[i].len && p >= (uintptr_t)HP(g_views[i].a) && p < (uintptr_t)HP(g_views[i].a) + g_views[i].len) {
+             fprintf(stderr, "[view] read of an unfilled chunk of the view at %08x (+%lx) outside the memcpy hook, in %s\n",
+diff --git a/host/dsound.c b/host/dsound.c
+index 0cab780..585babb 100644
+--- a/host/dsound.c
++++ b/host/dsound.c
+@@ -125,6 +125,21 @@ static int start_coreaudio(void) {
+ }
+ #endif
+ 
++#if !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
++/* Linux and Android: SDL's audio device pulls the mix (as CoreAudio does above) */
++#include <SDL2/SDL.h>
++static void sdl_audio(void *ud, Uint8 *out, int len) { (void)ud; mix_frames((float *)out, len / 8); }
++static int start_sdl_audio(void) {
++    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) return 0;
++    SDL_AudioSpec want = { 0 };
++    want.freq = MIX_RATE; want.format = AUDIO_F32SYS; want.channels = 2; want.samples = 512; want.callback = sdl_audio;
++    SDL_AudioDeviceID dev = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);   /* SDL converts if the device differs */
++    if (!dev) { fprintf(stderr, "audio: %s\n", SDL_GetError()); return 0; }
++    SDL_PauseAudioDevice(dev, 0);
++    return 1;
++}
++#endif
++
+ #ifdef __EMSCRIPTEN__
+ /* Browser: mixed audio goes into a ring in shared memory that the page's AudioWorklet reads
+    (web/loader.js). The ring holds stereo float frames; w and r count frames written and read. */
+@@ -183,6 +198,9 @@ static void start_mixer(void) {
+     g_mixer_sched = sched_new("mixer", NULL, NULL);
+ #ifdef __APPLE__
+     if (!g_mixer_sched && !getenv("RC_NO_AUDIO") && start_coreaudio()) { LOG("[dsound] CoreAudio output started\n"); return; }
++#endif
++#if !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
++    if (!g_mixer_sched && !getenv("RC_NO_AUDIO") && start_sdl_audio()) return;
+ #endif
+     pthread_t t;
+     pthread_create(&t, NULL, silent_mixer, NULL);
+diff --git a/host/render_wgpu.c b/host/render_wgpu.c
+index 2e1d80d..7b04461 100644
+--- a/host/render_wgpu.c
++++ b/host/render_wgpu.c
+@@ -21,7 +21,9 @@
+ 
+ extern int g_window_w, g_window_h;
+ #ifndef __EMSCRIPTEN__
+-extern void *g_metal_layer;
++extern void *g_metal_layer;   /* macOS: CAMetalLayer, Android: ANativeWindow, X11: the window id */
++void *window_display(void);   /* window.c: the X11 display (NULL elsewhere) */
++void *window_current(void);   /* window.c: the native window now (Android replaces it after a pause), or NULL */
+ #endif
+ 
+ /* ------------------------------------------------------------------ shader */
+@@ -389,17 +391,30 @@ static void create_resources(void) {
+ 
+ 
+ #ifndef __EMSCRIPTEN__
++static WGPUSurface make_surface(void) {
++    WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT;
++#if defined(__APPLE__)
++    WGPUSurfaceSourceMetalLayer src = WGPU_SURFACE_SOURCE_METAL_LAYER_INIT;
++    src.layer = g_metal_layer;
++#elif defined(__ANDROID__)
++    WGPUSurfaceSourceAndroidNativeWindow src = WGPU_SURFACE_SOURCE_ANDROID_NATIVE_WINDOW_INIT;
++    src.window = g_metal_layer;
++#else
++    WGPUSurfaceSourceXlibWindow src = WGPU_SURFACE_SOURCE_XLIB_WINDOW_INIT;
++    src.display = window_display();
++    src.window = (uint64_t)(uintptr_t)g_metal_layer;
++#endif
++    sd.nextInChain = &src.chain;
++    return wgpuInstanceCreateSurface(g_inst, &sd);
++}
++
+ int gpu_init_native(void) {
+     if (g_dev) return 1;
+     /* RC_OFFSCREEN=1: no window; frames render into the back buffer only (screenshots, automated tests) */
+     if (!g_metal_layer && !getenv("RC_OFFSCREEN")) { fprintf(stderr, "[wgpu] no window\n"); return 0; }
+     g_inst = wgpuCreateInstance(NULL);
+     if (g_metal_layer) {
+-        WGPUSurfaceSourceMetalLayer ml = WGPU_SURFACE_SOURCE_METAL_LAYER_INIT;
+-        ml.layer = g_metal_layer;
+-        WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT;
+-        sd.nextInChain = &ml.chain;
+-        g_surface = wgpuInstanceCreateSurface(g_inst, &sd);
++        g_surface = make_surface();
+     }
+ 
+     WGPURequestAdapterOptions ao = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
+@@ -1276,6 +1291,18 @@ static void exec_present(const CmdPresent *c) {
+         if (pace) pace_frame();
+         return;
+     }
++#endif
++#ifdef __ANDROID__
++    /* Android takes the window away while the app is in the background and gives it a new one afterwards */
++    void *win = window_current();
++    if (!win) { pace_frame(); return; }
++    if (win != g_metal_layer) {
++        wgpuSurfaceRelease(g_surface);
++        g_metal_layer = win;
++        g_surface = make_surface();
++        configure_surface();
++        return;   /* the back buffer is new: the next frame shows */
++    }
+ #endif
+     /* copy the back buffer to the window */
+     WGPUSurfaceTexture cur = WGPU_SURFACE_TEXTURE_INIT;
+diff --git a/host/watch.c b/host/watch.c
+index fe7037b..6e96b79 100644
+--- a/host/watch.c
++++ b/host/watch.c
+@@ -4,7 +4,9 @@
+  * unprotects it so the write proceeds; call watch_arm again to catch the next one. */
+ #include "win32.h"
+ 
++#ifndef __ANDROID__   /* no backtrace() before Android 13 */
+ #include <execinfo.h>
++#endif
+ #include <signal.h>
+ #include <sys/mman.h>
+ 
+@@ -24,9 +26,11 @@ static void on_fault(int sig, siginfo_t *si, void *uc) {
+     if (a >= g_watch_addr && a < g_watch_addr + 16 && g_watch_hits < 20) {
+         g_watch_hits++;
+         fprintf(stderr, "[watch] write to %08x (watching %08x):\n", a, g_watch_addr);
++#ifndef __ANDROID__
+         void *bt[24];
+         int n = backtrace(bt, 24);
+         backtrace_symbols_fd(bt, n, 2);
++#endif
+     }
+     mprotect(g_mem + page, 0x4000, PROT_READ | PROT_WRITE);
+     g_watch_armed = 0;
+diff --git a/host/window.c b/host/window.c
+index d1071af..0779141 100644
+--- a/host/window.c
++++ b/host/window.c
+@@ -4,6 +4,11 @@
+ #include "win32.h"
+ 
+ #include <SDL2/SDL.h>
++#include <SDL2/SDL_syswm.h>
++#ifdef __ANDROID__
++#include <android/native_window.h>
++#endif
++#ifdef __APPLE__
+ #include <SDL2/SDL_metal.h>
+ #include <objc/message.h>
+ #include <objc/runtime.h>
+@@ -19,11 +24,49 @@ static void disable_app_nap(void) {
+                                                            0x00FFFFFFULL | 0xFF00000000ULL, reason);
+     ((id (*)(id, SEL))objc_msgSend)(act, sel_registerName("retain"));
+ }
++#endif
+ 
+ void *g_metal_layer;           /* CAMetalLayer the renderer draws into */
+ int g_window_w = 1024, g_window_h = 768;   /* drawable size in pixels */
+ static SDL_Window *g_window;
+ 
++#ifdef __APPLE__
++#define WINDOW_KIND SDL_WINDOW_METAL
++static void drawable_size(void) { SDL_Metal_GetDrawableSize(g_window, &g_window_w, &g_window_h); }
++#else
++#ifdef __ANDROID__
++#define WINDOW_KIND SDL_WINDOW_VULKAN   /* otherwise SDL gives the window to OpenGL, and Vulkan can't have it */
++#else
++#define WINDOW_KIND 0
++#endif
++static void drawable_size(void) { SDL_GetWindowSizeInPixels(g_window, &g_window_w, &g_window_h); }
++
++void *window_display(void) {
++#ifdef SDL_VIDEO_DRIVER_X11
++    SDL_SysWMinfo wm;
++    SDL_VERSION(&wm.version);
++    if (g_window && SDL_GetWindowWMInfo(g_window, &wm) && wm.subsystem == SDL_SYSWM_X11) return wm.info.x11.display;
++#endif
++    return NULL;
++}
++void *window_current(void) {
++    SDL_SysWMinfo wm;
++    SDL_VERSION(&wm.version);
++    if (!g_window || !SDL_GetWindowWMInfo(g_window, &wm)) return NULL;
++#ifdef __ANDROID__
++    /* Keep our own reference: SDL drops its one when the app goes to the background, while the game's
++       thread may still be drawing. One per window, so a handful over a session. */
++    static ANativeWindow *held;
++    ANativeWindow *w = wm.info.android.window;
++    if (w && w != held) { ANativeWindow_acquire(w); held = w; }
++    return w;
++#elif defined(SDL_VIDEO_DRIVER_X11)
++    if (wm.subsystem == SDL_SYSWM_X11) return (void *)(uintptr_t)wm.info.x11.window;
++#endif
++    return NULL;
++}
++#endif
++
+ void input_key_hid(int usage, int down);   /* input.c */
+ void input_mouse_button(int b, int down);
+ void dinput_mouse_move(int dx, int dy);
+@@ -120,6 +163,10 @@ int window_create(const char *title) {
+        macOS; the IOKit and HIDAPI backends cover them and the common Xbox/PlayStation pads.
+        SDL_JOYSTICK_MFI=1 in the environment turns it back on. */
+     SDL_SetHint(SDL_HINT_JOYSTICK_MFI, "0");
++#ifdef __ANDROID__
++    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");   /* the on-screen controls press keys instead */
++    SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");
++#endif
+     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
+         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+         return 0;
+@@ -142,14 +189,19 @@ int window_create(const char *title) {
+         }
+     }
+     g_window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh,
+-                                SDL_WINDOW_METAL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
++                                WINDOW_KIND | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
+                                 (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+     if (!g_window) { fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError()); return 0; }
+     SDL_RaiseWindow(g_window);
++#ifdef __APPLE__
+     disable_app_nap();
+     SDL_MetalView view = SDL_Metal_CreateView(g_window);
+     g_metal_layer = SDL_Metal_GetLayer(view);
+-    SDL_Metal_GetDrawableSize(g_window, &g_window_w, &g_window_h);
++#else
++    g_metal_layer = window_current();
++    if (!g_metal_layer) { fprintf(stderr, "no native window: %s\n", SDL_GetError()); return 0; }
++#endif
++    drawable_size();
+     /* fullscreen: relative mouse mode keeps the (hidden) system cursor from stopping at the edges */
+     if (fullscreen) SDL_SetRelativeMouseMode(SDL_TRUE);
+     fprintf(stderr, "window: %dx%d drawable\n", g_window_w, g_window_h);
+@@ -192,7 +244,7 @@ void window_event_loop(void) {
+             break;
+         }
+         case SDL_WINDOWEVENT:
+-            if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) SDL_Metal_GetDrawableSize(g_window, &g_window_w, &g_window_h);
++            if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) drawable_size();
+             break;
+         }
+     }
