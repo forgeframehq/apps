@@ -1,8 +1,9 @@
 extends SceneTree
-# Films movements with the real player code: --fixed-fps 30 --script res://dev/reel.gd -- outdir name[,name]
+# Films movements with the real player code: --fixed-fps 30 --script res://dev/reel.gd -- outdir name[,name] [first frame] [last frame]
 func _initialize():
 	var a := OS.get_cmdline_user_args(); var out: String = a[0]; Moves.setup(); var w := Node3D.new(); root.add_child(w); root.msaa_3d = Viewport.MSAA_4X
 	var g := Ground.new(); w.add_child(g); var cam := Camera3D.new(); cam.far = 900; w.add_child(cam); cam.current = true; await process_frame
+	var first := int(a[2]) if a.size() > 2 else 0; var last := int(a[3]) if a.size() > 3 else 9999
 	for n in a[1].split(","):
 		var p := Player.make(Player.Role.BATTER, "herons", 0, true); w.add_child(p); p.position = Vector3(.55, 0, -8.8); p.rotation.y = -PI / 2; p.perform(Moves.stance, 0.0, 1.0, 0.0)
 		var side := n.ends_with("-side"); var name := n.trim_suffix("-side"); var secs := 2.2 if name == "run" else 3.1
@@ -25,6 +26,9 @@ func _initialize():
 			if name == "run": cam.fov = 34; cam.look_at_from_position(q + (Vector3(-4.6, .5, 2.4) if side else Vector3(-1.6, .9, -5.0)), q)
 			elif side: cam.fov = 34; cam.look_at_from_position(q + Vector3(-3.2, .5, 3.4), q + Vector3(0, .12, .2))
 			else: cam.fov = 21; cam.look_at_from_position(Vector3(0.02, 1.62, -17.3), Vector3(.30, 1.02, -8.8))
-			await process_frame; root.get_texture().get_image().save_jpg("%s/%s_%03d.jpg" % [out, n, f], 0.9)
+			RenderingServer.render_loop_enabled = f >= first      # frames before the first are played but not drawn
+			await process_frame
+			if f > last: break
+			if f >= first: root.get_texture().get_image().save_jpg("%s/%s_%03d.jpg" % [out, n, f], 0.9)
 		p.free(); ball.free()
 	quit()
