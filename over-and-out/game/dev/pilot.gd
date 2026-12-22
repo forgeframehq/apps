@@ -1,6 +1,6 @@
 extends Node
 ## Test pilot: --auto=<folder> plays by itself with real touches and saves pictures.
-## --mode=bat|bowl|full|nets|menus  --sloppy=<seconds of timing spread>  --cam=1  --pace=0..2  --you=0..3  --opp=0..3  --balls=<stop after n>
+## --mode=bat|bowl|full|nets|menus  --sloppy=<seconds of timing spread>  --cam=1  --pace=0..2  --you=0..3  --opp=0..3  --balls=<stop after n>  --grade=0..3 (how light the drawing is)
 var m: Node
 var out := ""; var mode := "bat"; var sloppy := 0.0; var err := 0.0; var stop := 99; var t := 0.0; var done := {}; var step := 0; var key := -1; var aims := {}
 
@@ -12,6 +12,7 @@ func _ready() -> void:
 		if a.begins_with("--mode="): mode = v
 		if a.begins_with("--sloppy="): sloppy = float(v)
 		if a.begins_with("--balls="): stop = int(v)
+		if a.begins_with("--grade="): m._set_grade.call_deferred(int(v))
 		for o in ["cam", "pace", "you", "opp"]:
 			if a.begins_with("--%s=" % o): m.opts[o] = int(v)
 	RenderingServer.render_loop_enabled = false
