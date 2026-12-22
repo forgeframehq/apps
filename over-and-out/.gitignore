@@ -1,0 +1,4 @@
+game/.godot/
+*.apk
+*.jks
+__pycache__/

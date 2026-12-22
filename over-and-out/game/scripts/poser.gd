@@ -1,0 +1,253 @@
+class_name Poser
+extends RefCounted
+## Poses a cricketer from a few plain numbers (hips, chest, feet, hands or bat) using two-bone IK.
+## Character space: +Z is where the player faces, +X is their left, +Y is up. Angles are degrees.
+
+const SIDES := ["l", "r"]
+## Channels of a key, in order, with the standing pose as defaults.
+const CH := {
+	"hip": [0.0, 0.0, 0.0], "hipr": [0.0, 0.0, 0.0],       # offset from standing; yaw, pitch (forward), roll
+	"chest": [0.0, 0.0, 0.0], "head": [0.0, 0.0, 0.0],
+	"lf": [0.13, 0.0, 0.0, 10.0, 0.0], "rf": [-0.13, 0.0, 0.0, -10.0, 0.0],   # foot x, height, z, yaw, heel lift
+	"lh": [0.30, 0.86, 0.12], "rh": [-0.30, 0.86, 0.12],   # wrists
+	"arm": [0.0, 0.0],                                      # bowling arm: circle angle, how much it takes over
+	"grip": [0.0, 0.8, 0.3], "toe": [0.0, -1.0, 0.0], "face": [1.0, 0.0, 0.0],  # bat
+}
+static var _offs := {}
+static var _size := 0
+
+var sk: Skeleton3D
+var id := {}
+var rest := {}            # bone name -> Transform3D (skeleton space)
+var main: Array[String] = ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head"]
+var parent := {}
+var hand_rest := {}
+var palm_sign := {}
+var turn := {}            # bone name -> world turn from rest, this frame
+var at := {}              # bone name -> position, this frame
+var bat_xf := Transform3D()
+var uses_bat := false
+var pole_l := Vector3(0.75, -0.25, -0.15)
+var pole_r := Vector3(-0.55, -0.80, -0.10)
+var _curl := {"l": -1.0, "r": -1.0}
+
+static func layout() -> void:
+	if _size > 0: return
+	for k in CH:
+		_offs[k] = _size
+		_size += CH[k].size()
+
+## Turns a list of [time, {channel: values}] into keys; a channel left out keeps its previous value.
+static func keys(list: Array) -> Array:
+	layout()
+	var out := []
+	var cur := PackedFloat32Array(); cur.resize(_size)
+	for k in CH:
+		for i in CH[k].size(): cur[_offs[k] + i] = CH[k][i]
+	for e in list:
+		cur = cur.duplicate()
+		for k in e[1]:
+			for i in e[1][k].size(): cur[_offs[k] + i] = e[1][k][i]
+		out.append([float(e[0]), cur])
+	return out
+
+static func put(v: PackedFloat32Array, channel: String, values: Array) -> void:
+	for i in values.size(): v[_offs[channel] + i] = values[i]
+
+static func add(v: PackedFloat32Array, channel: String, i: int, x: float) -> void: v[_offs[channel] + i] += x
+
+static func get3(v: PackedFloat32Array, channel: String) -> Vector3:
+	var o: int = _offs[channel]
+	return Vector3(v[o], v[o + 1], v[o + 2])
+
+## Smooth curve through the keys that never overshoots, so planted feet stay planted.
+static func sample(ks: Array, t: float) -> PackedFloat32Array:
+	var n := ks.size()
+	if t <= ks[0][0] or n == 1: return ks[0][1]
+	if t >= ks[n - 1][0]: return ks[n - 1][1]
+	var i := 0
+	while t > ks[i + 1][0]: i += 1
+	var t0: float = ks[i][0]
+	var h: float = ks[i + 1][0] - t0
+	var u := (t - t0) / h
+	var a: PackedFloat32Array = ks[i][1]
+	var b: PackedFloat32Array = ks[i + 1][1]
+	var p: PackedFloat32Array = ks[i - 1][1] if i > 0 else a
+	var q: PackedFloat32Array = ks[i + 2][1] if i + 2 < n else b
+	var hp: float = t0 - ks[i - 1][0] if i > 0 else h
+	var hq: float = ks[i + 2][0] - ks[i + 1][0] if i + 2 < n else h
+	var out := PackedFloat32Array(); out.resize(a.size())
+	var u2 := u * u; var u3 := u2 * u
+	var h00 := 2.0 * u3 - 3.0 * u2 + 1.0; var h10 := (u3 - 2.0 * u2 + u) * h
+	var h01 := 3.0 * u2 - 2.0 * u3; var h11 := (u3 - u2) * h
+	for c in a.size():
+		var s := (b[c] - a[c]) / h
+		var sp := (a[c] - p[c]) / hp
+		var sq := (q[c] - b[c]) / hq
+		var m0 := 2.0 * s * sp / (s + sp) if s * sp > 0.0 else 0.0
+		var m1 := 2.0 * s * sq / (s + sq) if s * sq > 0.0 else 0.0
+		out[c] = h00 * a[c] + h10 * m0 + h01 * b[c] + h11 * m1
+	return out
+
+func _init(skeleton: Skeleton3D) -> void:
+	layout()
+	sk = skeleton
+	for i in sk.get_bone_count():
+		var n := sk.get_bone_name(i)
+		id[n] = i; rest[n] = sk.get_bone_global_rest(i)
+	for n in id:
+		var p := sk.get_bone_parent(id[n])
+		parent[n] = sk.get_bone_name(p) if p >= 0 else ""
+	for s in SIDES:
+		main.append_array(["clavicle_" + s, "upperarm_" + s, "lowerarm_" + s, "hand_" + s, "thigh_" + s, "calf_" + s, "foot_" + s, "ball_" + s])
+	for s in SIDES:
+		var h := _r("hand_" + s)
+		var d := (_r("middle_01_" + s) - h).normalized()
+		var g := _r("index_01_" + s) - _r("pinky_01_" + s)
+		g = (g - d * g.dot(d)).normalized()
+		var bend := _r("middle_03_" + s) - _r("middle_01_" + s)
+		bend -= d * bend.dot(d)
+		var n := d.cross(g)
+		palm_sign[s] = 1.0 if n.dot(bend) > 0.0 else -1.0
+		hand_rest[s] = Basis(g, n * palm_sign[s], d)
+
+func _r(n: String) -> Vector3: return rest[n].origin
+
+static func ypr(y: float, p: float, r: float) -> Basis:
+	return Basis(Vector3.UP, deg_to_rad(y)) * Basis(Vector3.RIGHT, deg_to_rad(p)) * Basis(Vector3.BACK, deg_to_rad(r))
+
+static func _frame(d: Vector3, n: Vector3) -> Basis:
+	d = d.normalized()
+	n = (n - d * n.dot(d)).normalized()
+	return Basis(d, n, d.cross(n))
+
+func _place(n: String, d: Basis) -> void:
+	var p: String = parent[n]
+	turn[n] = d
+	at[n] = at[p] + turn[p] * (_r(n) - _r(p))
+
+## Bends a two-bone limb so its end reaches target; pole says which way the joint points.
+func _limb(up: String, low: String, end: String, target: Vector3, pole: Vector3, rest_pole: Vector3) -> void:
+	var s: Vector3 = at[up]
+	var l1 := _r(up).distance_to(_r(low)); var l2 := _r(low).distance_to(_r(end))
+	var to := target - s
+	var dist := clampf(to.length(), 0.15, (l1 + l2) * 0.9985)
+	var d := to.normalized()
+	pole = (pole - d * pole.dot(d)).normalized()
+	var x := (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
+	var joint := s + d * x + pole * sqrt(maxf(0.0, l1 * l1 - x * x))
+	var tip := s + d * dist
+	var rd := (_r(end) - _r(up)).normalized()
+	var rn := rd.cross(rest_pole); var tn := d.cross(pole)
+	turn[up] = _frame(joint - s, tn) * _frame(_r(low) - _r(up), rn).transposed()
+	turn[low] = _frame(tip - joint, tn) * _frame(_r(end) - _r(low), rn).transposed()
+	at[low] = joint; at[end] = tip
+
+func solve(v: PackedFloat32Array) -> void:
+	var o := _offs
+	var hipr: int = o["hipr"]; var ch: int = o["chest"]; var hd: int = o["head"]
+	at["pelvis"] = _r("pelvis") + get3(v, "hip")
+	var qh := ypr(v[hipr], v[hipr + 1], v[hipr + 2]).get_rotation_quaternion()
+	var qc := ypr(v[ch], v[ch + 1], v[ch + 2]).get_rotation_quaternion()
+	var qd := ypr(v[hd], v[hd + 1], v[hd + 2]).get_rotation_quaternion()
+	turn["pelvis"] = Basis(qh)
+	_place("spine_01", Basis(qh.slerp(qc, 0.30)))
+	_place("spine_02", Basis(qh.slerp(qc, 0.65)))
+	_place("spine_03", Basis(qc))
+	_place("neck_01", Basis(qc.slerp(qd, 0.45)))
+	_place("head", Basis(qd))
+	for s in SIDES:                                         # legs
+		var f: int = o[s + "f"]
+		_place("thigh_" + s, turn["pelvis"])
+		var yaw := v[f + 3]; var lift := v[f + 4]
+		var ankle := Vector3(v[f], _r("foot_" + s).y + v[f + 1], v[f + 2])
+		var flat := ypr(yaw, 0, 0)
+		if lift > 0.0:                                      # heel up: turn about the ball of the foot
+			var ball := flat * (_r("ball_" + s) - _r("foot_" + s))
+			ankle += ball - flat * Basis(Vector3.RIGHT, deg_to_rad(lift)) * (_r("ball_" + s) - _r("foot_" + s))
+		var knee: Vector3 = (flat * Vector3(0.0, 0.0, 1.0)) * 0.8 + turn["pelvis"] * Vector3(0.0, 0.1, 0.5)
+		_limb("thigh_" + s, "calf_" + s, "foot_" + s, ankle, knee, Vector3.BACK)
+		turn["foot_" + s] = flat * Basis(Vector3.RIGHT, deg_to_rad(lift))
+		_place("ball_" + s, flat if lift > 0.0 else turn["foot_" + s])
+	var wrist := {"l": get3(v, "lh"), "r": get3(v, "rh")}
+	var grip_turn := {}
+	if uses_bat:
+		var toe := get3(v, "toe").normalized()
+		var face := get3(v, "face"); face = (face - toe * face.dot(toe)).normalized()
+		var g := get3(v, "grip")
+		bat_xf = Transform3D(Basis((-toe).cross(face), -toe, face), g)
+		for s in SIDES:
+			var hold := g + toe * (0.0 if s == "l" else 0.115)
+			var sh: Vector3 = at["spine_03"] + turn["spine_03"] * (_r("upperarm_" + s) - _r("spine_03"))
+			var w := sh + Vector3(0, -0.22, 0) - hold
+			w = (w - toe * w.dot(toe)).normalized()
+			var n: Vector3 = (-w).cross(toe) * palm_sign[s]
+			grip_turn[s] = Basis(toe, n, -w) * hand_rest[s].transposed()
+			wrist[s] = hold + w * 0.082 - n * 0.030
+	for s in SIDES:                                         # arms
+		_place("clavicle_" + s, turn["spine_03"])
+		_place("upperarm_" + s, turn["spine_03"])
+		var target: Vector3 = wrist[s]
+		var pole: Vector3 = pole_l if s == "l" else pole_r
+		var ang := v[o["arm"]]; var take := v[o["arm"] + 1]
+		if s == "r" and take > 0.0:
+			var a := deg_to_rad(ang)
+			var reach: Vector3 = at["upperarm_r"] + Vector3(-0.10 - 0.05 * sin(a), -cos(a), -sin(a)).normalized() * 0.62
+			target = target.lerp(reach, take)
+			pole = pole.lerp(Vector3(-0.4, sin(a) * 0.4, -cos(a)) , take)
+		var want := (target - (at["upperarm_" + s] as Vector3)).normalized()      # shoulder rises with a raised arm
+		var up := clampf(want.y + 0.25, 0.0, 1.0)
+		if up > 0.0:
+			var sg := 1.0 if s == "l" else -1.0
+			turn["clavicle_" + s] = turn["spine_03"] * Basis(Vector3.BACK, sg * up * 0.42)
+			_place("upperarm_" + s, turn["spine_03"])
+		var line := (_r("hand_" + s) - _r("upperarm_" + s)).normalized()
+		var bend := _r("lowerarm_" + s) - _r("upperarm_" + s)
+		bend -= line * bend.dot(line)
+		_limb("upperarm_" + s, "lowerarm_" + s, "hand_" + s, target, pole, bend.normalized())
+		if uses_bat:
+			turn["hand_" + s] = grip_turn[s]
+			var fore := (at["hand_" + s] - at["lowerarm_" + s] as Vector3).normalized()      # share the wrist twist with the forearm
+			var rel: Quaternion = (grip_turn[s] * (turn["lowerarm_" + s] as Basis).transposed()).get_rotation_quaternion()
+			var tw := 2.0 * atan2(Vector3(rel.x, rel.y, rel.z).dot(fore), rel.w)
+			turn["lowerarm_" + s] = Basis(fore, wrapf(tw, -PI, PI) * 0.6) * turn["lowerarm_" + s]
+		else:
+			turn["hand_" + s] = turn["lowerarm_" + s]
+
+## Writes the solved pose to the skeleton; mix < 1 blends from what is there (a clip or a snapshot).
+func apply(mix := 1.0, from: Dictionary = {}) -> void:
+	for n in main:
+		var p: String = parent[n]
+		var g: Basis = turn[n] * rest[n].basis
+		var loc: Basis = ((turn[p] * rest[p].basis).transposed() * g) if p != "" else g
+		var q := loc.get_rotation_quaternion()
+		if mix < 1.0 and from.has(n): q = (from[n] as Quaternion).slerp(q, mix)
+		sk.set_bone_pose_rotation(id[n], q)
+	var hip: Vector3 = at["pelvis"]
+	if mix < 1.0 and from.has("hip"): hip = (from["hip"] as Vector3).lerp(hip, mix)
+	sk.set_bone_pose_position(id["pelvis"], hip)
+
+func snapshot() -> Dictionary:
+	var d := {}
+	for n in main: d[n] = sk.get_bone_pose_rotation(id[n])
+	d["hip"] = sk.get_bone_pose_position(id["pelvis"])
+	return d
+
+## Closes the fingers: 0 open, 1 fist.
+func curl(s: String, amount: float) -> void:
+	if is_equal_approx(_curl[s], amount): return
+	_curl[s] = amount
+	var axis: Vector3 = hand_rest[s].x * -palm_sign[s]
+	var prev := {}
+	for f in ["index", "middle", "ring", "pinky", "thumb"]:
+		var sum := 0.0
+		for k in 3:
+			var n: String = "%s_0%d_%s" % [f, k + 1, s]
+			sum += amount * ([0.95, 1.35, 0.9][k] if f != "thumb" else [0.25, 0.45, 0.5][k])
+			var ax: Vector3 = axis if f != "thumb" else (axis * 0.3 + (hand_rest[s].z as Vector3) * palm_sign[s]).normalized()
+			var d := Basis(ax, sum)
+			prev[n] = d
+			var p: String = parent[n]
+			var dp: Basis = prev.get(p, Basis.IDENTITY)
+			var loc: Basis = (dp * rest[p].basis).transposed() * (d * rest[n].basis)
+			sk.set_bone_pose_rotation(id[n], loc.get_rotation_quaternion())

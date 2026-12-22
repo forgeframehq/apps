@@ -154,3 +154,12 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 - **Do not publish what failed.** The APK used to be attached to the download link whether or not the walk-through passed. Now a third job needs both the build and the walk-through, so a broken build cannot replace the one Sudhi has. Six of the eight builds this day failed the walk-through; none reached him.
 - **An emulator run can fail for the emulator's own reasons.** One run "failed at step 1" with the app open and working behind Android's "Pixel Launcher isn't responding" box. The screenshot showed it in a second. The test now dismisses that box, and the script sets `hide_error_dialogs`.
 
+## Over & Out (Godot cricket game)
+
+**A Godot APK builds in the session in 20 seconds.** Export templates come from GitHub releases, `apksigner` from dl.google.com (allowed in this environment). No Gradle, no Actions run.
+
+**Software rendering is slow, so draw only what you keep.** The self-playing test sets `RenderingServer.render_loop_enabled = false` and turns it on for the frames it saves: a full over with 60 pictures takes about 45 seconds instead of many minutes. Use `--fixed-fps 60` so game time does not depend on drawing speed.
+
+**Pose sport movements with IK and a few numbers, not keyframed bones.** Hands follow the bat and the bat is aimed at the ball's real position, so contact always looks right whatever the delivery.
+
+**A Control inside a CanvasLayer has no size by itself.** Anchors did nothing and every control drew at 0,0. Set `size` from the viewport and on `size_changed`.
