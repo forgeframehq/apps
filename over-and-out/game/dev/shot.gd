@@ -1,6 +1,6 @@
 extends SceneTree
 # Plays a movement captured from video on the batter, on a plain backdrop.
-# --script res://dev/shot.gd -- outdir view[,view] frame[,frame...] | first last [step]     (views: clip, behind, front, hands on a plain backdrop; game, gamefront in the ground)
+# SHOT=straight_drive (a name in dev/capture) godot --script res://dev/shot.gd -- outdir view[,view] frame[,frame...] | first last [step]     (views: clip, behind, front, hands on a plain backdrop; game, gamefront in the ground; gamewide, gamezoom from the game's camera with everyone there: run at --fixed-fps 72 / step; FROM and TO limit what is drawn)
 const FULL := {"wear": ["Shoes", "Helmet", "Pads", "BatGloves"]}
 const Studio := preload("res://dev/parts.gd")
 var w: Node3D
@@ -13,7 +13,8 @@ func _light() -> void:
 	var f := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(60, 60); f.mesh = pm; var fm := StandardMaterial3D.new(); fm.albedo_color = Color("35502f"); fm.roughness = 1; f.material_override = fm; w.add_child(f)
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args(); var out: String = a[0]; var views := a[1].split(",")
-	var D: Array = JSON.parse_string(FileAccess.get_file_as_string("res://dev/capture/drive.json")); var C: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://dev/capture/off.json"))
+	var shot := OS.get_environment("SHOT") if OS.has_environment("SHOT") else "cover_drive"
+	var D: Array = JSON.parse_string(FileAccess.get_file_as_string("res://dev/capture/%s.json" % shot)); var C: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://dev/capture/%s_view.json" % shot))
 	Moves.setup(); w = Node3D.new(); root.add_child(w); var place := Transform3D.IDENTITY; var stadium := views[0].begins_with("game")
 	if stadium: w.add_child(Ground.new()); place = Transform3D(Basis(Vector3.UP, -PI / 2), Vector3(0.55, 0, -8.8))
 	else: _light()
@@ -35,9 +36,19 @@ func _initialize() -> void:
 			list.append(x); x += float(a[4]) if a.size() > 4 else 1.0
 	var hit := Vector3.ZERO
 	var v0 := [null]; var track := []
+	var crew := {}               # the others, for the game's own camera: see wide and zoom
+	if stadium and views[0].begins_with("gamewide") or views[0].begins_with("gamezoom"):
+		for c in [["umpire", Player.Role.UMPIRE, "umpire", 0, Vector3(0.35, 0, 12.4), PI, Moves.umpire_still], ["partner", Player.Role.BATTER, "herons", 1, Vector3(2.5, 0, 9.4), PI + 0.20, Moves.partner_wait],
+				["keeper", Player.Role.KEEPER, "embers", 1, Vector3(-0.75, 0, -15.5), 0.0, Moves.keeper_ready], ["slip", Player.Role.FIELDER, "embers", 2, Vector3(-3.0, 0, -15.9), 0.12, Moves.fielder_ready], ["bowler", Player.Role.BOWLER, "embers", 10, Vector3(-0.62, 0, 20), PI, []]]:
+			var pl := Player.make(c[1], c[2], c[3], c[0] in ["bowler", "umpire", "partner"]); w.add_child(pl); pl.roams = false; pl.position = c[4]; pl.rotation.y = c[5]; crew[c[0]] = pl
+			if c[6].size() > 0: pl.perform(c[6], 0.0, 1.0, 0.0)
+		crew["bowler"].poser.solve(Poser.sample(Moves.bowl, Moves.REL)); var arm: Dictionary = crew["bowler"].poser.at
+		crew["from"] = Vector3(-0.62, 0, 8.95) + Basis(Vector3.UP, PI) * ((arm["hand_r"] as Vector3) + ((arm["hand_r"] as Vector3) - arm["lowerarm_r"]).normalized() * 0.10)
+	var away: float = {"cover_drive": 0.62, "straight_drive": 0.155}.get(shot, 0.3)
+	var leapt := false; var first := float(OS.get_environment("FROM")) if OS.has_environment("FROM") else -9999.0; var final := float(OS.get_environment("TO")) if OS.has_environment("TO") else 9999.0
 	var even := []
 	var pose := func(fr: float) -> void:
-		var i := clampi(int(fr) - 1, 0, D.size() - 1); var j := mini(i + 1, D.size() - 1); var u := fr - 1.0 - i; var o := {}
+		var i := clampi(int(fr) - 1, 0, D.size() - 1); var j := mini(i + 1, D.size() - 1); var u := clampf(fr - 1.0 - i, 0.0, 1.0); var o := {}
 		for n in D[i]:
 			var q := []
 			for c in D[i][n].size(): q.append(lerpf(D[i][n][c], D[j][n][c], u))
@@ -67,20 +78,27 @@ func _initialize() -> void:
 	var picks := []               # settle the grips and elbows for the whole shot first, then even them out so that nothing snaps
 	for f in D.size(): pose.call(f + 1.0); picks.append(p.chose.duplicate(true))
 	even.assign(picks)
-	pose.call(68.0); hit = bat.transform * Vector3(0, -Moves.SWEET, 0.055)
+	var contact: float = C.get("contact", 68.0); pose.call(contact); hit = bat.transform * Vector3(0, -Moves.SWEET, 0.055)
 	print("contact ", hit)
 	for fr: float in list:
 		pose.call(fr)
-		var dt := fr - 68.0; ball.visible = absf(dt) < 40.0
+		var dt := fr - contact; ball.visible = absf(dt) < 40.0
 		ball.position = hit + (Vector3(-0.095 * dt, 0, 0) if dt <= 0 else Vector3(0.115 * dt, 0.004 * dt, 0.085 * dt))
 		if dt <= 0: ball.position.y = maxf(0.036, hit.y + 0.012 * dt)
 		print("f%d strain %.1f bat short by %.3f toe y %.2f slant %.2f %.2f" % [int(fr), p.strain, (p.bat_xf.origin - Poser.get3(v0[0], "grip")).length(), (bat.transform * Vector3(0, -0.8, 0)).y, p.slant["l"], p.slant["r"]])
 		if stadium:                  # a real ball: 30 m/s in, pitching 5 m in front, then along the ground through cover
 			var t := dt / 72.0; ball.visible = t > -0.62; var pitch := Vector3(hit.x + 5.0, 0.036, hit.z - 0.12)
-			if t < -0.17: var q := (t + 0.62) / 0.45; ball.position = Vector3(18.0, 2.1, 0.9).lerp(pitch, q) + Vector3(0, 1.4 * q * (1.0 - q), 0)
+			if t < -0.17: var q := (t + 0.62) / 0.45; ball.position = (place.affine_inverse() * (crew["from"] as Vector3) if crew.has("from") else Vector3(18.0, 2.1, 0.9)).lerp(pitch, q) + Vector3(0, 1.4 * q * (1.0 - q), 0)
 			elif t < 0.0: var q := (t + 0.17) / 0.17; ball.position = pitch.lerp(hit, q) + Vector3(0, 0.3 * q * (1.0 - q), 0)
-			else: ball.position = hit + Vector3(cos(0.62), 0.03, sin(0.62)) * 27.0 * t; ball.position.y = maxf(0.036, ball.position.y - 2.0 * t * t)
+			else: ball.position = hit + Vector3(cos(away), 0.03, sin(away)) * 27.0 * t; ball.position.y = maxf(0.036, ball.position.y - 2.0 * t * t)
 			ball.position = place * ball.position
+			if crew.has("bowler"):
+				var bw: Player = crew["bowler"]; var go := -0.62 - Moves.REL
+				if t < go: bw.run_clip("Sprint", 0.9, 0.25); bw.position = Vector3(-0.62, 0, 8.95 + 3.05 + 5.4 * (go - t))
+				elif not leapt: leapt = true; bw.perform(Moves.bowl, 0.0, 1.0, 0.14); bw._from["hip"] += Vector3(0, 0, -3.05); bw.position = Vector3(-0.62, 0, 8.95)
+				if t < -0.62 and t > go + 0.12: ball.visible = true; ball.position = bw.to_global((bw.poser.at["hand_r"] as Vector3) + ((bw.poser.at["hand_r"] as Vector3) - bw.poser.at["lowerarm_r"]).normalized() * 0.10)
+			RenderingServer.render_loop_enabled = fr >= first and fr <= final
+			if fr > final: break
 		if a.size() > 5: track.append([fr, p.at["hand_l"], p.at["hand_r"], p.at["lowerarm_l"], p.at["lowerarm_r"], p.at["calf_l"], p.at["calf_r"], p.at["foot_l"], p.at["foot_r"], p.at["head"], p.bat_xf * Vector3(0, -0.8, 0)])
 		for view in views:
 			match view:
@@ -89,10 +107,14 @@ func _initialize() -> void:
 				"front": cam.fov = 27; cam.look_at_from_position(Vector3(4.2, 1.5, 3.0), Vector3(0.05, 0.98, 0.1))
 				"none": continue
 				"game": cam.fov = 21; cam.look_at_from_position(Vector3(0.02, 1.62, -17.3), Vector3(0.30, 1.02, -8.8))
+				"gamewide", "gamezoom":      # the game's one camera: high and far behind the bowler's end, looking down the pitch
+					var eye := Vector3(0.0, 11.0, 58.0); cam.fov = 7.2 if view == "gamewide" else 3.0
+					cam.look_at_from_position(eye, Vector3(0.0, 0.0, -1.6) if view == "gamewide" else Vector3(0.0, 1.1, -8.8))
 				"gamefront": cam.fov = 25; cam.look_at_from_position(place * Vector3(4.6, 1.35, 3.2), place * Vector3(0.1, 1.05, 0.15))
 				"hands": cam.fov = 17; cam.look_at_from_position(p.bat_xf.origin + Vector3(.5, .35, 1.6), p.bat_xf.origin + p.bat_xf.basis.y * -.05)
 			for q in (1 if stadium and views.size() == 1 and fr != list[0] else 2): await process_frame
-			root.get_texture().get_image().save_jpg("%s/%s_%04d.jpg" % [out, view, roundi(fr * 10)], 0.94)
+			if stadium and not RenderingServer.render_loop_enabled: continue
+			root.get_texture().get_image().save_jpg("%s/%s_%04d.jpg" % [out, view, roundi(fr * 10) + (1000 if stadium else 0)], 0.94)
 	for i in range(1, track.size() - 1):      # sudden changes of speed, in cm per frame
 		for j in range(1, track[i].size()):
 			var jerk: float = (track[i + 1][j] - 2.0 * track[i][j] + track[i - 1][j]).length() * 100.0

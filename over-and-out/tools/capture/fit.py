@@ -1,19 +1,17 @@
 import numpy as np,scipy.sparse as sp,scipy.sparse.linalg as sl
 from scipy.ndimage import gaussian_filter1d as gf
-N=165; D=7.0; S=300.; BAT=315.
-z=np.load('PuuLM_mp.npz'); L=z['L'][:N]; W=z['W'][:N]*[1,-1,-1]; R=np.load('bat.npy')[:N]
+import sys; from shots import SHOTS
+clip=sys.argv[1]; Q=SHOTS[clip]; N=Q['last']; D=7.0; S=Q['scale']; k0=lambda f:f-1
+z=np.load(clip+'_mp.npz'); L=z['L'][:N]; W=z['W'][:N]*[1,-1,-1]; R=np.load(f'bat_{clip}.npy')[:N]
 J=[11,12,13,14,15,16,23,24,25,26,27,28,31,32,29,30]; nm='LS RS LE RE LW RW LH RH LK RK LA RA LT RT LQ RQ'.split(); ix={n:i for i,n in enumerate(nm)}; n=len(J)+1; G=len(J)
 f=np.arange(N)
 # bat direction in picture; straight through the frames where the clip bends it (contact)
 d=R[:,2:4]-R[:,:2]; d[:,1]*=-1; ln=np.hypot(*d.T); ang=np.unwrap(np.arctan2(d[:,1],d[:,0]))
-bad=np.isin(f,[65,66,67,68,69,70,71]); 
-print('angle near contact',np.degrees(ang[60:78]).round())
+bad=(f+1>=Q['blur'][0])&(f+1<=Q['blur'][1]); 
 ang=np.interp(f,f[~bad],ang[~bad]); ang=gf(ang,1.0)
-full=222.; cz=np.sqrt(np.clip(1-(ln/full)**2,0,1))
 # depth of the tip: behind the batter at the top of the swing, square through the ball, a little towards us at the finish
-kz=[(0,-.25),(24,-.42),(36,-.58),(43,-.70),(48,-.76),(51,-.72),(54,-.58),(57,-.38),(60,-.17),(63,-.05),(68,0),(75,.10),(82,.05),(92,-.10),(105,-.1),(120,.05),(135,.35),(150,.45),(170,.5)]
 from scipy.interpolate import PchipInterpolator as P
-tz=P(*zip(*kz))(f); c=np.sqrt(1-tz**2); T=np.stack([np.cos(ang)*c,np.sin(ang)*c,tz],1)
+tz=P(*zip(*Q['kz']))(f+1); c=np.sqrt(1-tz**2); T=np.stack([np.cos(ang)*c,np.sin(ang)*c,tz],1)
 Bl={('LS','LE'):.2745,('RS','RE'):.2745,('LE','LW'):.2947,('RE','RW'):.2947,('LH','LK'):.468,('RH','RK'):.468,('LK','LA'):.447,('RK','RA'):.447,('LH','RH'):.22,('LS','RS'):.36,('LS','LH'):.49,('RS','RH'):.49,('LS','RH'):.56,('RS','LH'):.56,('LA','LT'):.17,('RA','RT'):.17,('LA','LQ'):.07,('RA','RQ'):.07,('LT','LQ'):.20,('RT','RQ'):.20,('LW','G'):.085,('RW','G2'):.085}
 ls={('LS','RS'):.03,('LS','LH'):.03,('RS','RH'):.03,('LS','RH'):.05,('RS','LH'):.05}
 X=np.zeros((N,n,3)); px=L[:,J,:2]; vis=L[:,J,2]
@@ -30,7 +28,7 @@ def run(X,lf,it=60):
     per=1+X[...,2]/D
     for t in range(N):
         for j in range(16):
-            s=[.03,.03,.03,.03,.06 if t<121 else .15,.06 if t<121 else .15,.025,.025,.02,.02,.015,.015,.02,.02,.02,.02][j]; vv=vis[t,j]
+            s=[.03,.03,.03,.03,.06 if not Q['hands'] or t+1<Q['hands'][0][0] else .15,.06 if not Q['hands'] or t+1<Q['hands'][0][0] else .15,.025,.025,.02,.02,.015,.015,.02,.02,.02,.02][j]; vv=vis[t,j]
             if j in(4,5): s/=max(.15,vv)
             elif j==2: s/=max(.12,vv)
             add([v(t,j,0)],[1],(px[t,j,0]-640)/S/per[t,j],1/s); add([v(t,j,1)],[1],(640-px[t,j,1])/S/per[t,j],1/s)
@@ -40,18 +38,21 @@ def run(X,lf,it=60):
         o=R[t,:2]; e=d[t]/ln[t]; nn=np.array([-e[1],e[0]]); pg=per[t,G]
         q=np.array([(o[0]-640),(640-o[1])])/S/pg
         add([v(t,G,0),v(t,G,1)],nn,q@nn,1/.02 if not bad[t] else 1/.05)
-        if not bad[t] and t<134 and not 28<t<40:   # the lower glove ends where the bat first shows
-            add([v(t,G,0),v(t,G,1)],e,q@e-(.088+.058)*c[t],1/.02)
-        if t>=121:   # behind the head the hands are placed from the butt of the handle, which stays in sight
-            kk=[121,129,139,149,N]; gx=np.interp(t,kk,[792,773,755,729,729]); gy=np.interp(t,kk,[157,148,141,133,133])
-            add([v(t,G,0)],[1],(gx-640)/S/pg,1/.02); add([v(t,G,1)],[1],(640-gy)/S/pg,1/.02)
+        if not bad[t] and t+1<Q['reach_to'] and not Q['skip'][0]<t+1<Q['skip'][1]:   # the lower glove ends where the bat first shows
+            add([v(t,G,0),v(t,G,1)],e,q@e-(.088+Q['butt'])*c[t],1/.02)
+        room=.30*np.interp(X[t,G,0]-X[t,6:8,0].mean(),[-.42,-.22,.30,.48],[0,1,1,0])*np.interp(X[t,G,1]-X[t,6:8,1].mean(),[.35,.5],[1,0])   # hands in front of the body, not in it
+        for j in (G,4,5):
+            if room>.02 and X[t,j,2]-X[t,6:8,2].mean()<room+.01: add([v(t,j,2),v(t,6,2),v(t,7,2)],[1,-.5,-.5],room,1/.03)
+        if Q['hands'] and t+1>=Q['hands'][0][0]:   # behind the head the hands are placed from the butt of the handle, which stays in sight
+            hf,hx,hy=zip(*Q['hands'])
+            add([v(t,G,0)],[1],(np.interp(t+1,hf,hx)-640)/S/pg,1/.02); add([v(t,G,1)],[1],(640-np.interp(t+1,hf,hy))/S/pg,1/.02)
     for t in range(1,N-1):
         for j in range(n):
             for a in range(3):
                 s=(.0035 if a<2 else .0018) if j not in(4,5,16,2,3) else (.007 if a<2 else .004)
                 add([v(t-1,j,a),v(t,j,a),v(t+1,j,a)],[1,-2,1],0,1/s)
     for t in range(N-1):  # planted feet
-        for j in ([10,12,14] if t>=30 else [])+([13] if t<200 else []):
+        for j in ([10,12,14] if t+1>=Q['lands'] or t+1<Q['stance'] else [])+([13] if t<200 else []):
             for a in range(3): add([v(t,j,a),v(t+1,j,a)],[1,-1],0,1/.002)
     cost=0
     for bi,key in enumerate(keys):
@@ -75,8 +76,8 @@ if __name__=='__main__':
   X,lf=run(X,lf,40)
   print({a+b:round(float(np.exp(q)),2) for (a,b),q in lf.items()})
   per=1+X[...,2]/D; e=np.hypot(X[:,:16,0]*per[:,:16]*S+640-px[...,0],640-X[:,:16,1]*per[:,:16]*S-px[...,1]); print('px err',dict(zip(nm,e.mean(0).round(1))))
-  np.savez('fit.npz',X=X,T=T,w=R[:,4],ang=ang)
-  for t in [0,24,36,46,54,60,67,79,92,106,121,140,160]: print(t+1,'LH-RH',(X[t,6]-X[t,7]).round(2),'LS-RS',(X[t,0]-X[t,1]).round(2),'LE',(X[t,2]-X[t,0]).round(2),'RE',(X[t,3]-X[t,1]).round(2),'G-RS',(X[t,G]-X[t,1]).round(2),'LA-RA',(X[t,10]-X[t,11]).round(2))
+  np.savez(f'fit_{clip}.npz',X=X,T=T,w=R[:,4],ang=ang)
+  for t in range(0,N,12): print(t+1,'LH-RH',(X[t,6]-X[t,7]).round(2),'LS-RS',(X[t,0]-X[t,1]).round(2),'LE',(X[t,2]-X[t,0]).round(2),'RE',(X[t,3]-X[t,1]).round(2),'G-RS',(X[t,G]-X[t,1]).round(2),'LA-RA',(X[t,10]-X[t,11]).round(2))
   for t in range(1,N):
     q=np.abs(X[t]-X[t-1]).max(1); j=q.argmax()
     if q[j]>.09: print('jump',t+1,(nm+['G'])[j],q[j].round(2))
