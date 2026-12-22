@@ -163,3 +163,9 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 **Pose sport movements with IK and a few numbers, not keyframed bones.** Hands follow the bat and the bat is aimed at the ball's real position, so contact always looks right whatever the delivery.
 
 **A Control inside a CanvasLayer has no size by itself.** Anchors did nothing and every control drew at 0,0. Set `size` from the viewport and on `size_changed`.
+
+**Godot on the Android emulator in Actions: use `-gpu swangle_indirect`.** With `swiftshader_indirect` every shader fails ("active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)") and the screen stays white, though the same APK is fine on a phone. Software drawing gives about a frame a second: shrink the screen with `wm size`, wait longer between taps, and set `hide_error_dialogs`, or Android's "isn't responding" box covers the game and the test's own taps press "Close app".
+
+**On a new emulator the first launch can close by itself.** Android changes its configuration just after the first start, the activity is made again, and Godot quits. Wait after boot, check `pidof`, and start it a second time.
+
+**A session may not create or edit releases** (`gh api` answers 403). A workflow with `contents: write` does it, started by pushing a small file (`over-and-out/release/publish.txt`).
