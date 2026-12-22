@@ -27,6 +27,7 @@ var turn := {}            # bone name -> world turn from rest, this frame
 var at := {}              # bone name -> position, this frame
 var bat_xf := Transform3D()
 var uses_bat := false
+var vee := {"l": 0.0, "r": 0.0}      # where the V of each thumb and finger lies: 0 on the spine of the bat, PI / 2 on the outside edge
 var strain := 0.0          # how awkward the last pose is for the wrists and elbows; about 1 is comfortable, 5 looks wrong
 var pole_l := Vector3(0.75, -0.25, -0.15)
 var pole_r := Vector3(-0.55, -0.80, -0.10)
@@ -126,11 +127,11 @@ static func _frame(d: Vector3, n: Vector3) -> Basis:
 ## How a hand sits on the handle. The top hand's back faces mid-off, the bottom hand's palm faces the ball, and the handle lies
 ## across each palm at a slant, from the first finger to the heel of the hand, which is what lets the wrists hang naturally.
 const HANDS_APART := 0.088
-const PALM_DEEP := 0.030          # from the bones of the hand to the middle of the handle: flesh, glove and half a handle
+const PALM_DEEP := 0.027          # from the bones of the hand to the middle of the handle: flesh, glove and half a handle
 const SLANT := 0.45          # how far the handle lies off square to the hand: least with the elbows bent, more as the arms straighten
 var slant := {"l": SLANT, "r": SLANT}
-const ROLL := {"l": 1.85, "r": 1.0}
-func _palm(s: String) -> float: return _r("middle_01_" + s).distance_to(_r("hand_" + s)) - (0.030 if s == "l" else 0.040)
+const ROLL := {"l": 0.80, "r": 0.70}
+func _palm(s: String) -> float: return _r("middle_01_" + s).distance_to(_r("hand_" + s)) - (0.040 if s == "l" else 0.052)
 static func grip_basis(s: String, toe: Vector3, face: Vector3, off: Vector3, shift := 0.0, sl := SLANT) -> Basis:
 	var r: float = ROLL[s] + shift; var fingers := face * cos(r) - off * sin(r); var palm := (off * cos(r) + face * sin(r)) * (-1.0 if s == "l" else 1.0)
 	var d := fingers * cos(sl) + toe * sin(sl)
@@ -139,9 +140,9 @@ static func grip_basis(s: String, toe: Vector3, face: Vector3, off: Vector3, shi
 ## Finds the arm for one hand on the bat. Two things may give: where round the handle the hand sits (a little) and which way the elbow
 ## points. It takes the pair that leaves the wrist closest to straight, so the wrist never bends further than a real one does.
 ## Returns the hand's basis, where the wrist is, and the direction of the elbow.
-const TURNS := [-0.60, -0.40, -0.20, 0.0, 0.20, 0.40, 0.60]
+const TURNS := [-0.20, -0.10, 0.0, 0.10, 0.20]
 const SWINGS := [-1.35, -0.9, -0.45, 0.0, 0.45, 0.9, 1.35]
-const SLANTS := [0.30, 0.50, 0.70, 0.90]
+const SLANTS := [0.30, 0.50, 0.70, 0.90, 1.05]
 func _fit_arm(s: String, toe: Vector3, face: Vector3, off: Vector3, hold: Vector3, pole: Vector3) -> Array:
 	var chest: Basis = turn["spine_03"]; var sh: Vector3 = at["spine_03"] + chest * (_r("upperarm_" + s) - _r("spine_03"))
 	var up := clampf((hold - sh).normalized().y + 0.25, 0.0, 1.0)
@@ -150,15 +151,15 @@ func _fit_arm(s: String, toe: Vector3, face: Vector3, off: Vector3, hold: Vector
 		sh = cl + chest * Basis(Vector3.BACK, (1.0 if s == "l" else -1.0) * up * 0.42) * (_r("upperarm_" + s) - _r("clavicle_" + s))
 	var l1 := _r("upperarm_" + s).distance_to(_r("lowerarm_" + s)); var l2 := _r("lowerarm_" + s).distance_to(_r("hand_" + s))
 	var x := [0.0, 0.0, SLANT]      # round the handle, elbow, slant; each improved in turn
-	for go in [[1, SWINGS], [2, SLANTS], [0, TURNS], [1, [-0.25, 0.0, 0.25]], [2, [-0.12, 0.0, 0.12]], [0, [-0.12, 0.0, 0.12]]]:
+	for go in [[1, SWINGS], [2, SLANTS], [0, TURNS], [1, [-0.25, 0.0, 0.25]], [2, [-0.12, 0.0, 0.12]], [0, [-0.05, 0.0, 0.05]]]:
 		var c := []; var bi := 0; var k: int = go[0]; var from: float = x[k] if go[1].size() == 3 and go[1][1] == 0.0 else 0.0
 		for i in go[1].size():
 			x[k] = from + go[1][i]; c.append(_try(s, toe, face, off, hold, pole, sh, l1, l2, x)[0])
 			if c[i] < c[bi]: bi = i
 		x[k] = from + go[1][bi]
 		if bi > 0 and bi < c.size() - 1: x[k] += (go[1][1] - go[1][0]) * _dip(c[bi - 1], c[bi], c[bi + 1])
-		x[2] = clampf(x[2], SLANTS[0], SLANTS[-1])
-	var got := _try(s, toe, face, off, hold, pole, sh, l1, l2, x); strain += got[0]; slant[s] = x[2]
+		x[2] = clampf(x[2], SLANTS[0], SLANTS[-1]); x[0] = clampf(x[0], -0.21, 0.21)
+	var got := _try(s, toe, face, off, hold, pole, sh, l1, l2, x); strain += got[0]; slant[s] = x[2]; vee[s] = ROLL[s] + x[0]
 	return got.slice(1)
 static func _dip(a: float, b: float, c: float) -> float:
 	var d := a - 2.0 * b + c
@@ -171,7 +172,7 @@ func _try(s: String, toe: Vector3, face: Vector3, off: Vector3, hold: Vector3, p
 	var f := h.transposed() * (w - elbow).normalized()                       # the forearm as the hand sees it
 	var flex := atan2(f.y, f.z); var tilt := atan2(f.x, Vector2(f.y, f.z).length())
 	var e: Vector3 = turn["spine_03"].transposed() * (elbow - (at["spine_03"] as Vector3)); var out := e.x if s == "l" else -e.x
-	var inside := maxf(0.0, 0.27 - out) * (1.0 - smoothstep(0.10, 0.24, e.z)) + maxf(0.0, -0.12 - e.z)      # not through the ribs, not far behind the back
+	var inside := maxf(0.0, 0.27 - out) * (1.0 - smoothstep(0.10, 0.24, e.z)) + maxf(0.0, (-0.12 if s == "l" else -0.24) - e.z) + (maxf(0.0, 0.26 - out) * (0.4 + 1.6 * (1.0 - smoothstep(0.26, 0.40, e.z))) if s == "r" else 0.0)      # not through the ribs, not far behind the back
 	return [pow(flex / 0.70, 2.0) + pow((tilt - 0.20) / 0.45, 2.0) + 0.5 * shift * shift + 0.25 * swing * swing + 60.0 * inside * inside + 2.0 * pow(x[2] - SLANT, 2.0) + 900.0 * far * far, h, w, side, short]
 
 func _place(n: String, d: Basis) -> void:

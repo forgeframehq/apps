@@ -25,24 +25,24 @@ static var partner_wait: Array
 const STAND := {
 	"lf": [0.24, 0, 0.02, 28, 0], "rf": [-0.22, 0, 0.0, -4, 0], "hip": [0.0, -0.09, -0.03], "hipr": [14, 12, 0],
 	"chest": [20, 34, 0], "head": [74, 12, 0],
-	"grip": [-0.04, 0.80, 0.36], "toe": [-0.22, -0.95, 0.02], "face": [0.85, 0.0, 0.45]}
+	"grip": [0.02, 0.76, 0.27], "toe": [-0.33, -0.86, 0.38], "face": [0.84, -0.48, -0.10]}
 const LIFT := {
 	"lf": [0.30, 0, 0.02, 24, 0], "rf": [-0.30, 0, 0.0, 2, 0], "hip": [-0.03, -0.17, -0.02], "hipr": [6, 14, 2], "chest": [0, 32, 4], "head": [76, 16, 0],
-	"grip": [-0.30, 1.08, 0.31], "toe": [-0.52, 0.80, 0.22], "face": [0.45, 0.2, 0.86]}
+	"grip": [-0.37, 1.06, 0.34], "toe": [-0.47, 0.86, 0.18], "face": [0.0, -0.20, 0.97]}
 
 ## The two stances. READY: bat already up, hands by the back hip, blade towards the slips. TAP: bat by the back foot, hands by the front thigh.
 const READY := {
 	"lf": [0.27, 0, 0.03, 30, 0], "rf": [-0.25, 0, 0.0, 0, 0], "hip": [0.0, -0.165, -0.05], "hipr": [16, 18, 0], "chest": [22, 38, 2], "head": [76, 12, 0],
-	"grip": [-0.20, 0.98, 0.36], "toe": [-0.42, 0.80, 0.42], "face": [0.70, 0.10, 0.70]}
+	"grip": [-0.22, 1.00, 0.39], "toe": [-0.47, 0.81, 0.35], "face": [0.28, -0.24, 0.93]}
 const TAP := {
-	"lf": [0.24, 0, 0.03, 30, 0], "rf": [-0.24, 0, 0.0, 0, 0], "hip": [0.0, -0.13, -0.06], "hipr": [16, 20, 0], "chest": [24, 42, 2], "head": [76, 14, 0],
-	"grip": [0.02, 0.78, 0.31], "toe": [-0.20, -0.94, 0.28], "face": [0.95, -0.25, 0.0]}
+	"lf": [0.24, 0, 0.03, 30, 0], "rf": [-0.24, 0, 0.0, 0, 0], "hip": [0.0, -0.17, -0.07], "hipr": [16, 20, 0], "chest": [24, 42, 2], "head": [76, 14, 0],
+	"grip": [0.05, 0.67, 0.23], "toe": [-0.40, -0.845, 0.355], "face": [0.80, -0.56, -0.08]}
 
 static func setup() -> void:
 	if stance.size() > 0: return
-	var ease := READY.duplicate(true); ease["hip"] = [0.0, -0.185, -0.05]; ease["grip"] = [-0.21, 0.96, 0.36]; ease["toe"] = [-0.45, 0.77, 0.44]
+	var ease := READY.duplicate(true); ease["hip"] = [0.0, -0.185, -0.05]; ease["grip"] = [-0.23, 0.98, 0.39]; ease["toe"] = [-0.50, 0.78, 0.36]
 	stance = Poser.keys([[0.0, READY], [0.7, ease], [1.4, READY]])
-	var up := TAP.duplicate(true); up["grip"] = [0.00, 0.80, 0.30]; up["toe"] = [-0.32, -0.88, 0.32]; up["hip"] = [0.0, -0.12, -0.06]
+	var up := TAP.duplicate(true); up["grip"] = [0.045, 0.685, 0.23]; up["toe"] = [-0.50, -0.77, 0.39]; up["hip"] = [0.0, -0.16, -0.07]
 	stance_tap = Poser.keys([[0.0, TAP], [0.30, TAP], [0.44, up], [0.56, TAP], [0.74, up], [0.86, TAP], [1.9, TAP]])
 	backlift = Poser.keys([[0.0, READY], [0.42, LIFT], [0.8, LIFT]]); backlift_tap = Poser.keys([[0.0, TAP], [0.42, LIFT], [0.8, LIFT]])
 	# Right-arm fast. Time 0 is the start of the leap, REL is the release; z = 0 is where the front foot lands.
@@ -84,7 +84,7 @@ static func setup() -> void:
 		[0.5, {"hip": [0, -0.08, 0], "lf": [0.16, 0, 0, 10, 0], "rf": [-0.16, 0, 0, -10, 0]}], [0.8, {"hip": [0, 0, 0]}], [1.1, {"lh": [0.46, 1.95, 0.1]}], [1.4, {"lh": [0.42, 2.10, 0.1]}], [2.2, {"lh": [0.40, 1.75, 0.2], "rh": [-0.40, 1.75, 0.2]}]])
 	dejected = Poser.keys([[0.0, STAND], [0.6, {"hip": [0, 0, 0], "hipr": [40, 0, 0], "chest": [45, 12, 0], "head": [50, 34, 0], "grip": [0.16, 0.92, 0.28], "toe": [0.25, -0.95, 0.1], "face": [0.6, 0, 0.7]}], [3.0, {}]])
 	partner_wait = Poser.keys([[0.0, {"hip": [0, -0.05, 0], "hipr": [0, 6, 0], "chest": [0, 18, 0], "head": [0, 2, 0], "lf": [0.16, 0, 0.22, 12, 0], "rf": [-0.16, 0, -0.10, -14, 0], "grip": [-0.10, 0.90, 0.26], "toe": [-0.25, -0.93, 0.28], "face": [0.2, 0.2, 1.0]}], [1.2, {"hip": [0, -0.06, 0.02]}], [2.4, {"hip": [0, -0.05, 0]}]])
-	bat_raise = Poser.keys([[0.0, STAND], [0.7, {"hip": [0, 0, 0], "hipr": [40, 0, 0], "chest": [50, -4, 0], "head": [70, -8, 0], "grip": [0.36, 1.62, 0.20], "toe": [0.25, 0.95, 0.1], "face": [0.2, 0.0, -0.98]}], [2.2, {}], [3.0, STAND]])
+	bat_raise = Poser.keys([[0.0, STAND], [0.7, {"hip": [0, 0, 0], "hipr": [40, 0, 0], "chest": [50, -4, 0], "head": [70, -8, 0], "grip": [0.36, 1.62, 0.20], "toe": [0.25, 0.95, 0.1], "face": [-0.9, 0.2, -0.2]}], [2.2, {}], [3.0, STAND]])
 
 ## Hands meet the ball at loc (the fielder's own space), then come in to the chest.
 static func catch_at(loc: Vector3) -> Array:
@@ -106,8 +106,8 @@ static func shot(kind: String, b: Vector3, tc: float, turn_deg: float, loft: boo
 	if back and kind in ["drive", "loft", "defend", "flick"]: return _back_foot(kind, b, tc, turn_deg, dir)
 	match kind:
 		"drive", "loft", "defend":
-			var toe := Vector3(-0.12, -0.92, 0.32) if kind != "defend" else Vector3(-0.26, -0.90, 0.28)
-			if loft: toe = Vector3(0.18, -0.92, 0.30)
+			var toe := Vector3(-0.04, -0.95, 0.28) if kind != "defend" else Vector3(-0.22, -0.93, 0.28)
+			if loft: toe = Vector3(0.14, -0.93, 0.31)
 			toe = toe.normalized()
 			var g := b - toe * SWEET - Vector3(dir.x, 0, dir.z) * 0.03
 			var fz := clampf(b.z - 0.35, -0.16, 0.36)
@@ -115,50 +115,50 @@ static func shot(kind: String, b: Vector3, tc: float, turn_deg: float, loft: boo
 			var low := clampf(0.36 - b.y, 0.0, 0.34)              # bends further for a ball at the feet
 			k = {"lf": [fx, 0, fz, clampf(35 - turn_deg * 0.2, 10, 60), 0], "rf": [-0.24, 0, 0.0, 4, 35], "hip": [fx * 0.52, -0.17 - low * 0.55, fz * 0.55 - 0.02], "hipr": [30, 14 + low * 40, -6],
 				"chest": [34 - turn_deg * 0.15, 34 - up * 80 + low * 60, -14], "head": [66, 34, 0], "grip": arr(g), "toe": arr(toe), "face": arr(dir)}
-			mid = {"lf": [fx * 0.97, 0.015, fz * 0.97, 34, -6], "rf": [-0.26, 0, 0.0, 2, 12], "hip": [fx * 0.42, -0.18, fz * 0.42], "chest": [12, 34, -6], "head": [70, 30, 0], "grip": [g.x - 0.60, g.y + 0.14, g.z + 0.10], "toe": [-0.66, 0.36, 0.66], "face": [0.70, 0.0, 0.70]}
+			mid = {"lf": [fx * 0.97, 0.015, fz * 0.97, 34, -6], "rf": [-0.26, 0, 0.0, 2, 12], "hip": [fx * 0.42, -0.18, fz * 0.42], "chest": [12, 34, -6], "head": [70, 30, 0], "grip": [g.x - 0.74, g.y + 0.06, maxf(g.z + 0.1, 0.42)], "toe": [-0.72, 0.52, 0.42], "face": [0.27, -0.34, 0.88]}
 			if kind == "defend":
 				thru = {"grip": arr(g + Vector3(0.03, 0.0, 0)), "toe": arr(toe)}
 				fin = thru
 			else:
 				var f := Vector3(dir.x, 0, dir.z).normalized()
-				thru = {"hip": [fx * 0.62, -0.13, fz * 0.6], "chest": [52 - turn_deg * 0.3, 16 - up * 60, -8], "head": [64 - turn_deg * 0.4, 16, 0], "rf": [-0.16, 0.0, 0.02, 24, 64], "grip": arr(g + f * 0.12 + Vector3(0, 0.20, -0.12)), "toe": arr((f * 0.74 + Vector3(0, -0.36, 0.52)).normalized()), "face": arr((f * 0.62 + Vector3(0, 0.56, -0.44)).normalized())}
-				fin = {"hip": [fx * 0.66, -0.07, fz * 0.6], "chest": [66 - turn_deg * 0.35, 0 - up * 70, -4], "head": [70 - turn_deg * 0.6, 2, 0], "grip": [fx * 0.66 + 0.46, 1.56 if loft else 1.45, 0.02 + f.z * 0.2], "toe": [-0.08, 0.98, -0.16] if loft else [0.35, 0.92, 0.10], "face": [0.17, -0.04, -0.98]}
+				thru = {"hip": [fx * 0.62, -0.13, fz * 0.6], "chest": [52 - turn_deg * 0.3, 16 - up * 60, -8], "head": [64 - turn_deg * 0.4, 16, 0], "rf": [-0.16, 0.0, 0.02, 24, 64], "grip": arr(g + f * 0.08 + Vector3(0, 0.26, 0.05)), "toe": arr((f * 0.36 + Vector3(0, -0.45, 0.76)).normalized()), "face": arr((f * 0.62 + Vector3(0, 0.72, 0.0)).normalized())}
+				fin = {"hip": [fx * 0.66, -0.07, fz * 0.6], "chest": [66 - turn_deg * 0.35, 0 - up * 70, -4], "head": [70 - turn_deg * 0.6, 2, 0], "grip": [fx * 0.66 + 0.46, 1.59 if loft else 1.55, 0.15 + f.z * 0.1], "toe": [0.10, 0.80, 0.58] if loft else [0.34, 0.64, 0.68], "face": [0.05, 0.66, -0.74]}
 		"cut", "late cut":
 			var toe := Vector3(0.18, clampf((b.y - 1.05) * 0.9, -0.55, 0.1), 0.88).normalized()
 			var g := b - toe * SWEET
-			k = {"rf": [-0.34, 0, 0.32, -12, 0], "lf": [0.20, 0, 0.04, 15, 25], "hip": [-0.10, -0.18, 0.15], "hipr": [-4, 18, 0], "chest": [2, 34, 2], "head": [48, 20, 0], "grip": arr(g), "toe": arr(toe), "face": arr(dir)}
-			mid = {"rf": [-0.32, 0.05, 0.2, -12, 0], "hip": [-0.10, -0.12, 0.04], "chest": [-16, 24, 4], "head": [58, 18, 0], "grip": [-0.33, 1.08, 0.38], "toe": [-0.58, 0.60, 0.52], "face": [0.65, 0.02, 0.75]}
-			thru = {"chest": [24, 24, 0], "head": [30, 14, 0], "grip": arr(g + Vector3(0.26, 0.12, 0.06)), "toe": [0.70, 0.02, 0.70], "face": [0.45, 0.72, -0.46]}
-			fin = {"chest": [48, 12, 0], "hip": [-0.04, -0.10, 0.04], "head": [30, 8, 0], "grip": [0.42, 1.35, 0.18], "toe": [0.32, 0.93, 0.15], "face": [0.05, 0.10, -0.99]}
+			k = {"rf": [-0.34, 0, 0.32, -12, 0], "lf": [0.20, 0, 0.04, 15, 25], "hip": [-0.10, -0.16, 0.02], "hipr": [-2, 16, 0], "chest": [4, 26, 2], "head": [48, 20, 0], "grip": arr(g), "toe": arr(toe), "face": arr(dir)}
+			mid = {"rf": [-0.32, 0.05, 0.2, -12, 0], "hip": [-0.10, -0.12, 0.04], "chest": [-16, 24, 4], "head": [58, 18, 0], "grip": [-0.46, 1.01, 0.41], "toe": [-0.61, 0.67, 0.40], "face": [0.12, -0.41, 0.89]}
+			thru = {"chest": [24, 24, 0], "head": [30, 14, 0], "grip": arr(g + Vector3(0.06, 0.20, 0.10)), "toe": [0.62, -0.40, 0.66], "face": [-0.15, 0.75, 0.64]}
+			fin = {"chest": [48, 12, 0], "hip": [-0.04, -0.10, 0.04], "head": [30, 8, 0], "grip": [0.20, 1.55, 0.30], "toe": [0.62, 0.38, 0.68], "face": [-0.50, 0.85, 0.05]}
 		"pull":
 			var toe := Vector3(0.42, clampf((b.y - 1.12) * 0.8, -0.45, 0.2), 0.84).normalized()
 			var g := b - toe * SWEET
 			g.z = maxf(g.z, 0.12)
 			k = {"rf": [-0.30, 0, 0.10, 14, 20], "lf": [0.16, 0, -0.16, 62, 0], "hip": [-0.10, -0.12, -0.05], "hipr": [48, 8, 0], "chest": [58, 16, 0], "head": [76, 14, 0], "grip": arr(g), "toe": arr(toe), "face": arr(dir)}
-			mid = {"rf": [-0.34, 0.0, 0.12, 0, 0], "lf": [0.20, 0.08, -0.08, 40, 10], "hip": [-0.14, -0.12, 0.0], "hipr": [18, 10, 0], "chest": [14, 14, 4], "head": [76, 14, 0], "grip": [-0.28, 1.13, 0.35], "toe": [-0.51, 0.50, 0.70], "face": [0.80, 0.06, 0.60]}
-			thru = {"hipr": [74, 6, 0], "chest": [98, 10, 0], "head": [98, 6, 0], "grip": [0.46, 1.23, -0.15], "toe": [0.82, 0.41, -0.37], "face": [-0.22, -0.37, -0.89], "rf": [-0.22, 0, 0.12, 50, 60]}
-			fin = {"hip": [-0.04, -0.05, -0.03], "hipr": [112, 2, 0], "chest": [142, 0, 0], "head": [122, 0, 0], "lf": [0.16, 0, -0.16, 96, 0], "rf": [-0.16, 0, 0.10, 88, 62], "grip": [0.17, 1.59, -0.24], "toe": [-0.37, 0.74, 0.54], "face": [-0.13, 0.54, -0.82]}
+			mid = {"rf": [-0.34, 0.0, 0.12, 0, 0], "lf": [0.20, 0.08, -0.08, 40, 10], "hip": [-0.14, -0.12, 0.0], "hipr": [18, 10, 0], "chest": [14, 14, 4], "head": [76, 14, 0], "grip": [-0.35, 1.04, 0.37], "toe": [-0.65, 0.58, 0.47], "face": [0.39, -0.26, 0.87]}
+			thru = {"hipr": [74, 6, 0], "chest": [98, 10, 0], "head": [98, 6, 0], "grip": [0.50, 1.19, -0.02], "toe": [0.78, 0.60, 0.12], "face": [0.45, -0.40, -0.79], "rf": [-0.22, 0, 0.12, 50, 60]}
+			fin = {"hip": [-0.04, -0.05, -0.03], "hipr": [112, 2, 0], "chest": [142, 0, 0], "head": [122, 0, 0], "lf": [0.16, 0, -0.16, 96, 0], "rf": [-0.16, 0, 0.10, 88, 62], "grip": [0.35, 1.57, -0.18], "toe": [-0.13, 0.97, -0.10], "face": [0.55, 0.03, -0.83]}
 		_: # flick off the pads
-			var toe := Vector3(-0.10, -0.97, 0.10).normalized()
+			var toe := Vector3(0.04, -0.98, 0.10).normalized()
 			var g := b - toe * SWEET - Vector3(0.02, 0, 0)
 			k = {"lf": [0.42, 0, -0.02, 48, 0], "rf": [-0.22, 0, 0.0, 4, 25], "hip": [0.20, -0.14, 0.0], "hipr": [34, 12, -4], "chest": [38, 28, -8], "head": [72, 32, 0], "grip": arr(g), "toe": arr(toe), "face": [0.9, -0.05, 0.3]}
-			mid = {"lf": [0.36, 0.05, -0.02, 40, 0], "hip": [0.12, -0.12, 0.0], "chest": [18, 28, -2], "head": [74, 26, 0], "grip": [g.x - 0.46, g.y + 0.12, g.z + 0.20], "toe": [-0.66, 0.36, 0.66], "face": [0.70, 0.0, 0.70]}
-			thru = {"hipr": [48, 8, -4], "chest": [62, 18, -4], "head": [92, 18, 0], "grip": [0.42, 1.03, 0.06], "toe": [0.64, -0.75, -0.14], "face": [0.55, 0.58, -0.59]}
-			fin = {"chest": [80, 8, 0], "head": [104, 6, 0], "grip": [0.68, 1.31, -0.14], "toe": [0.53, 0.76, -0.34], "face": [-0.38, -0.14, -0.91]}
+			mid = {"lf": [0.36, 0.05, -0.02, 40, 0], "hip": [0.12, -0.12, 0.0], "chest": [18, 28, -2], "head": [74, 26, 0], "grip": [g.x - 0.72, g.y + 0.06, maxf(g.z + 0.1, 0.40)], "toe": [-0.76, 0.50, 0.38], "face": [0.32, -0.20, 0.92]}
+			thru = {"hipr": [48, 8, -4], "chest": [62, 18, -4], "head": [92, 18, 0], "grip": [0.37, 1.00, 0.0], "toe": [0.28, -0.93, 0.18], "face": [0.62, 0.05, -0.77]}
+			fin = {"chest": [80, 8, 0], "head": [104, 6, 0], "grip": [0.66, 1.42, 0.0], "toe": [0.66, 0.56, 0.48], "face": [-0.09, 0.72, -0.68]}
 	if soft: return Poser.keys([[-0.42, STAND], [0.0, LIFT], [tc * 0.55, mid], [tc, k], [tc + 0.16, thru], [tc + 1.0, thru], [tc + 1.8, STAND]])      # checked, no big finish
 	return Poser.keys([[-0.42, STAND], [0.0, LIFT], [tc * 0.55, mid], [tc, k], [tc + 0.11, thru], [tc + 0.32, fin], [tc + 1.1, fin], [tc + 1.9, STAND]])
 
 ## Weight on the back foot, tall, hands high: the punch, the block and the turn off the hip.
 static func _back_foot(kind: String, b: Vector3, tc: float, turn_deg: float, dir: Vector3) -> Array:
-	var toe := (Vector3(0.0, -0.86, 0.50) if kind != "flick" else Vector3(0.10, -0.84, 0.53)).normalized()
+	var toe := (Vector3(-0.08, -0.95, 0.26) if kind != "flick" else Vector3(0.28, -0.80, 0.50)).normalized()
 	var g := b - toe * SWEET - Vector3(dir.x, 0, dir.z) * 0.03
 	g.y = clampf(g.y, 0.75, 1.32)
 	var leg := kind == "flick"
 	var k := {"rf": [-0.50, 0, clampf(b.z - 0.56, -0.24, 0.24), 6 if not leg else 30, 0], "lf": [-0.10, 0, -0.08, 34, 35], "hip": [-0.34, -0.06, clampf(b.z - 0.56, -0.24, 0.2) * 0.8], "hipr": [24, 8, 0],
 		"chest": [28 if not leg else 48, 16, -3], "head": [74, 20, 0], "grip": arr(g), "toe": arr(toe), "face": arr(dir)}
-	var mid := {"rf": [-0.46, 0.06, 0.0, 0, 0], "lf": [0.10, 0, 0.02, 30, 20], "hip": [-0.24, -0.08, 0.0], "hipr": [12, 8, 0], "chest": [10, 16, 2], "head": [75, 18, 0], "grip": [-0.44, 1.18, maxf(g.z + 0.06, 0.32)], "toe": [-0.60, 0.62, 0.50], "face": [0.62, 0.05, 0.78]}
+	var mid := {"rf": [-0.46, 0.06, 0.0, 0, 0], "lf": [0.10, 0, 0.02, 30, 20], "hip": [-0.24, -0.08, 0.0], "hipr": [12, 8, 0], "chest": [10, 16, 2], "head": [75, 18, 0], "grip": [-0.52, 1.15, 0.33], "toe": [-0.57, 0.73, 0.35], "face": [0.21, -0.27, 0.93]}
 	if kind == "defend": return Poser.keys([[-0.42, STAND], [0.0, LIFT], [tc * 0.55, mid], [tc, k], [tc + 0.9, k], [tc + 1.7, STAND]])
 	var f := Vector3(dir.x, 0, dir.z).normalized()
-	var thru := {"hipr": [34, 6, 0], "chest": [44 if not leg else 72, 8, -2], "head": [72 - turn_deg * 0.3, 14, 0], "grip": arr(g + f * 0.12 + Vector3(0, 0.10, -0.04)), "toe": arr((f * 0.70 + Vector3(0, 0.0, 0.60)).normalized()), "face": arr((f * 0.55 + Vector3(0, 0.55, -0.55)).normalized())}
-	var fin := {"chest": [54 if not leg else 86, 4, 0], "head": [72 - turn_deg * 0.5, 6, 0], "grip": [g.x + 0.20, 1.45, 0.16], "toe": arr((f * 0.55 + Vector3(0, 0.75, 0.25)).normalized()), "face": [0.10, 0.25, -0.95]}
+	var thru := {"hipr": [34, 6, 0], "chest": [44 if not leg else 72, 8, -2], "head": [72 - turn_deg * 0.3, 14, 0], "grip": arr(g + f * 0.05 + Vector3(0, 0.10, 0.05)), "toe": arr((f * 0.40 + Vector3(0, -0.42, 0.75)).normalized()), "face": arr((f * 0.35 + Vector3(0, 0.88, 0.3)).normalized())}
+	var fin := {"chest": [54 if not leg else 86, 4, 0], "head": [72 - turn_deg * 0.5, 6, 0], "grip": [0.03, 1.57, 0.08], "toe": arr((f * 0.42 + Vector3(0, 0.22, 0.82)).normalized()), "face": [-0.15, 0.95, -0.10]}
 	return Poser.keys([[-0.42, STAND], [0.0, LIFT], [tc * 0.55, mid], [tc, k], [tc + 0.12, thru], [tc + 0.34, fin], [tc + 1.0, fin], [tc + 1.8, STAND]])

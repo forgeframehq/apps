@@ -14,6 +14,11 @@ func _initialize():
 			for s in Poser.SIDES:
 				var fore: Vector3 = (p.at["hand_" + s] - p.at["lowerarm_" + s]).normalized(); var h: Basis = p.turn["hand_" + s] * p.hand_rest[s]
 				var hold := p.bat_xf.origin - p.bat_xf.basis.y * (0.0 if s == "l" else Poser.HANDS_APART); var gap: float = absf((p.at["hand_" + s] as Vector3).distance_to(hold) - Vector2(p._palm(s), Poser.PALM_DEEP).length())
-				line += " %s %3.0f%s" % [s, rad_to_deg(fore.angle_to(h.z)), "" if gap < 0.012 else "(OFF %.0f cm)" % (gap * 100)]
+				line += " %s %3.0f v%.0f%s" % [s, rad_to_deg(fore.angle_to(h.z)), rad_to_deg(p.vee[s]), "" if gap < 0.012 else "(OFF %.0f cm)" % (gap * 100)]
 		print(line)
+	var bat: Node3D = load("res://models/bat.glb").instantiate(); root.add_child(bat); var m: MeshInstance3D = bat.find_children("*", "MeshInstance3D", true, false)[0]
+	for t in [0.0, 0.44]:
+		p.solve(Poser.sample(Moves.stance_tap, t)); var low := 9.0
+		for v in m.mesh.get_faces(): low = minf(low, (p.bat_xf * v).y)
+		print("tap: lowest point of the bat %.0f cm off the ground at %.2f" % [low * 100, t])
 	quit()
