@@ -5,10 +5,12 @@ OUT=$1; APK=$2; P=com.forgeframe.overandout; mkdir -p "$OUT"
 shot(){ adb exec-out screencap -p > "$OUT/$1.png"; echo "$(date +%T) $1" >> "$OUT/notes.txt"; }
 tap(){ adb shell input tap $(($1*2/3)) $(($2*2/3)); }
 adb shell settings put secure immersive_mode_confirmations confirmed
-adb shell wm size 720x1600; adb shell wm density 280; sleep 3
+adb shell wm size 720x1600; adb shell wm density 280; adb shell settings put system user_rotation 0; sleep 15
 adb install -r "$APK" | tee -a "$OUT/notes.txt"; adb logcat -c
 adb shell am start -W -n $P/com.godot.game.GodotAppLauncher 2>&1 | tee -a "$OUT/notes.txt" | grep -q Error && adb shell monkey -p $P -c android.intent.category.LAUNCHER 1
-sleep 25; adb shell wm size >> "$OUT/notes.txt"; shot 01_title
+sleep 25
+adb shell pidof $P > /dev/null || { echo "closed at the first start, starting it again" >> "$OUT/notes.txt"; adb shell am start -W -n $P/com.godot.game.GodotAppLauncher; sleep 25; }
+adb shell wm size >> "$OUT/notes.txt"; shot 01_title
 tap 1200 500; sleep 5; shot 02_menu
 tap 1899 669; sleep 6; shot 03_how; tap 540 978; sleep 5; shot 04_how2; tap 100 85; sleep 4
 tap 525 585; sleep 5; shot 05_teams; tap 1437 978; sleep 6; shot 06_bat_start
