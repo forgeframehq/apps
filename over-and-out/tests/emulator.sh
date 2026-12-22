@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Plays the APK on an Android emulator with real taps and swipes, saving pictures. Coordinates are for a 2400 x 1080 screen; the
 # emulator draws without a graphics chip, so it is set to a 1000 x 450 one and they are scaled to fit. Even so it manages
-# a frame or so a second, and Android offers to close the game; those boxes are turned off.
+# a frame or so a second, and Android wants to close the game for not responding; it leaves alone an app
+# that is marked as being debugged.
 OUT=$1; APK=$2; P=com.forgeframe.overandout; mkdir -p "$OUT"
 shot(){ adb exec-out screencap -p > "$OUT/$1.png"; echo "$(date +%T) $1" >> "$OUT/notes.txt"; }
 tap(){ adb shell input tap $(($1*5/12)) $(($2*5/12)); }
 adb shell settings put secure immersive_mode_confirmations confirmed
-adb shell wm size 450x1000; adb shell wm density 180; adb shell settings put global hide_error_dialogs 1; adb shell settings put system user_rotation 0; sleep 15
-adb install -r "$APK" | tee -a "$OUT/notes.txt"; adb logcat -c
+adb shell wm size 450x1000; adb shell wm density 180; adb shell settings put global hide_error_dialogs 0; adb shell settings put system user_rotation 0; sleep 15
+adb install -r "$APK" | tee -a "$OUT/notes.txt"; adb shell am set-debug-app --persistent $P; adb logcat -c
 adb shell am start -W -n $P/com.godot.game.GodotAppLauncher 2>&1 | tee -a "$OUT/notes.txt" | grep -q Error && adb shell monkey -p $P -c android.intent.category.LAUNCHER 1
 sleep 40
 adb shell pidof $P > /dev/null || { echo "closed at the first start, starting it again" >> "$OUT/notes.txt"; adb shell am start -W -n $P/com.godot.game.GodotAppLauncher; sleep 40; }

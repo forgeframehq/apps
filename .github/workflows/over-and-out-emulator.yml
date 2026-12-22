@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         # "swiftshader_indirect" cannot run Godot's shaders (it allows too few uniforms, and the screen stays white).
-        gpu: [swangle_indirect]
+        gpu: [swangle_indirect, guest]  # the same drawing either way; two tries, because a slow emulator sometimes fails by itself
     steps:
       - uses: actions/checkout@v4
       - name: Let the emulator use hardware acceleration
