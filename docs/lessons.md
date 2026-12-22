@@ -183,3 +183,5 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 **In Godot, give a shadow-only copy its material per surface.** `material_override` on shared skinned meshes gave "material is null" errors when a player was removed, then a crash. And rename nodes before `reparent`: a clash of names renames them silently, and code that looks for the old name then does nothing.
 
 **Automatic LOD tears thin stripes.** Raise `lod_bias` on the clothes of the player closest to the camera.
+
+- **Character movement (Over & Out):** posing a cricket shot by hand from key positions looked wrong however many keys were tuned. Tracking a side-on video clip and fitting the skeleton to every frame gave a believable drive on the first try. See `over-and-out/tools/capture/README.md`. Even out the chosen elbow and grip over time, or an almost straight arm snaps from one frame to the next.

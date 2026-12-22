@@ -31,6 +31,11 @@ var vee := {"l": 0.0, "r": 0.0}      # where the V of each thumb and finger lies
 var strain := 0.0          # how awkward the last pose is for the wrists and elbows; about 1 is comfortable, 5 looks wrong
 var pole_l := Vector3(0.75, -0.25, -0.15)
 var pole_r := Vector3(-0.55, -0.80, -0.10)
+var elbow_keep := 0.25      # how strongly the elbows stay where pole_l and pole_r point; raised when the elbows come from a captured movement
+var reach := 0.0            # how far a shoulder may slide forward on the ribs when its arm is at full stretch, in radians; used with captured movements
+var settle := {}           # side -> [round the handle, elbow swing, slant] already chosen, so a captured movement can be evened out over time
+var chose := {}            # what the last pose settled on, the same way
+var knees := {}            # side -> which way the knee points, when it comes from a captured movement; otherwise it follows the foot
 var _curl := {"l": -1.0, "r": -1.0}
 
 static func layout() -> void:
@@ -143,15 +148,23 @@ static func grip_basis(s: String, toe: Vector3, face: Vector3, off: Vector3, shi
 const TURNS := [-0.20, -0.10, 0.0, 0.10, 0.20]
 const SWINGS := [-1.35, -0.9, -0.45, 0.0, 0.45, 0.9, 1.35]
 const SLANTS := [0.30, 0.45, 0.60, 0.74]
+var _gird := {}
+## How the shoulder girdle turns on the ribs: up with a raised arm, and forward when the hands are far away.
+func _girdle(s: String, up: float, far: float) -> Basis:
+	var sg := 1.0 if s == "l" else -1.0
+	return Basis(Vector3.UP, -sg * reach * smoothstep(0.46, 0.64, far)) * Basis(Vector3.BACK, sg * up * 0.42)
 func _fit_arm(s: String, toe: Vector3, face: Vector3, off: Vector3, hold: Vector3, pole: Vector3) -> Array:
 	var chest: Basis = turn["spine_03"]; var sh: Vector3 = at["spine_03"] + chest * (_r("upperarm_" + s) - _r("spine_03"))
 	var up := clampf((hold - sh).normalized().y + 0.25, 0.0, 1.0)
-	if up > 0.0:
+	var girdle := _girdle(s, up, (hold - sh).length())
+	if up > 0.0 or reach > 0.0:
 		var cl: Vector3 = at["spine_03"] + chest * (_r("clavicle_" + s) - _r("spine_03"))
-		sh = cl + chest * Basis(Vector3.BACK, (1.0 if s == "l" else -1.0) * up * 0.42) * (_r("upperarm_" + s) - _r("clavicle_" + s))
+		sh = cl + chest * girdle * (_r("upperarm_" + s) - _r("clavicle_" + s))
+	_gird[s] = girdle
 	var l1 := _r("upperarm_" + s).distance_to(_r("lowerarm_" + s)); var l2 := _r("lowerarm_" + s).distance_to(_r("hand_" + s))
 	var x := [0.0, 0.0, SLANT]      # round the handle, elbow, slant; each improved in turn
-	for go in [[1, SWINGS], [2, SLANTS], [0, TURNS], [1, [-0.25, 0.0, 0.25]], [2, [-0.12, 0.0, 0.12]], [0, [-0.05, 0.0, 0.05]]]:
+	if settle.has(s): x = settle[s]
+	for go in ([] if settle.has(s) else [[1, SWINGS], [2, SLANTS], [0, TURNS], [1, [-0.25, 0.0, 0.25]], [2, [-0.12, 0.0, 0.12]], [0, [-0.05, 0.0, 0.05]]]):
 		var c := []; var bi := 0; var k: int = go[0]; var from: float = x[k] if go[1].size() == 3 and go[1][1] == 0.0 else 0.0
 		for i in go[1].size():
 			x[k] = from + go[1][i]; c.append(_try(s, toe, face, off, hold, pole, sh, l1, l2, x)[0])
@@ -159,6 +172,7 @@ func _fit_arm(s: String, toe: Vector3, face: Vector3, off: Vector3, hold: Vector
 		x[k] = from + go[1][bi]
 		if bi > 0 and bi < c.size() - 1: x[k] += (go[1][1] - go[1][0]) * _dip(c[bi - 1], c[bi], c[bi + 1])
 		x[2] = clampf(x[2], SLANTS[0], SLANTS[-1]); x[0] = clampf(x[0], -0.21, 0.21)
+	chose[s] = x.duplicate()
 	var got := _try(s, toe, face, off, hold, pole, sh, l1, l2, x); strain += got[0]; slant[s] = x[2]; vee[s] = ROLL[s] + x[0]
 	return got.slice(1)
 static func _dip(a: float, b: float, c: float) -> float:
@@ -173,7 +187,7 @@ func _try(s: String, toe: Vector3, face: Vector3, off: Vector3, hold: Vector3, p
 	var flex := atan2(f.y, f.z); var tilt := atan2(f.x, Vector2(f.y, f.z).length())
 	var e: Vector3 = turn["spine_03"].transposed() * (elbow - (at["spine_03"] as Vector3)); var out := e.x if s == "l" else -e.x
 	var inside := maxf(0.0, 0.27 - out) * (1.0 - smoothstep(0.10, 0.24, e.z)) + maxf(0.0, (-0.12 if s == "l" else -0.24) - e.z) + (maxf(0.0, 0.26 - out) * (0.4 + 1.6 * (1.0 - smoothstep(0.26, 0.40, e.z))) if s == "r" else 0.0)      # not through the ribs, not far behind the back
-	return [pow(flex / 0.70, 2.0) + pow((tilt - 0.20) / 0.45, 2.0) + 0.5 * shift * shift + 0.25 * swing * swing + 60.0 * inside * inside + 2.0 * pow(x[2] - SLANT, 2.0) + 900.0 * far * far, h, w, side, short]
+	return [pow(flex / 0.70, 2.0) + pow((tilt - 0.20) / 0.45, 2.0) + 0.5 * shift * shift + elbow_keep * swing * swing + 60.0 * inside * inside + 2.0 * pow(x[2] - SLANT, 2.0) + 900.0 * far * far, h, w, side, short]
 
 func _place(n: String, d: Basis) -> void:
 	var p: String = parent[n]
@@ -220,6 +234,7 @@ func solve(v: PackedFloat32Array) -> void:
 			var ball := flat * (_r("ball_" + s) - _r("foot_" + s))
 			ankle += ball - flat * Basis(Vector3.RIGHT, deg_to_rad(lift)) * (_r("ball_" + s) - _r("foot_" + s))
 		var knee: Vector3 = (flat * Vector3(0.0, 0.0, 1.0)) * 0.8 + turn["pelvis"] * Vector3(0.0, 0.1, 0.5)
+		if knees.has(s): knee = knees[s]
 		_limb("thigh_" + s, "calf_" + s, "foot_" + s, ankle, knee, Vector3.BACK)
 		turn["foot_" + s] = flat * Basis(Vector3.RIGHT, deg_to_rad(lift))
 		_place("ball_" + s, flat if lift > 0.0 else turn["foot_" + s])
@@ -252,9 +267,8 @@ func solve(v: PackedFloat32Array) -> void:
 			pole = pole.lerp(Vector3(-0.4, sin(a) * 0.4, -cos(a)) , take)
 		var want := (target - (at["upperarm_" + s] as Vector3)).normalized()      # shoulder rises with a raised arm
 		var up := clampf(want.y + 0.25, 0.0, 1.0)
-		if up > 0.0:
-			var sg := 1.0 if s == "l" else -1.0
-			turn["clavicle_" + s] = turn["spine_03"] * Basis(Vector3.BACK, sg * up * 0.42)
+		if up > 0.0 or (uses_bat and reach > 0.0):
+			turn["clavicle_" + s] = turn["spine_03"] * (_gird[s] if uses_bat and reach > 0.0 else _girdle(s, up, 0.0))
 			_place("upperarm_" + s, turn["spine_03"])
 		var line := (_r("hand_" + s) - _r("upperarm_" + s)).normalized()
 		var bend := _r("lowerarm_" + s) - _r("upperarm_" + s)
