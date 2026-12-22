@@ -63,9 +63,11 @@ static func _light_shadow(body: Node3D, settings: Dictionary) -> void:
 	var sk: Skeleton3D = body.find_children("*", "Skeleton3D", true, false)[0]
 	for m: MeshInstance3D in sk.find_children("*", "MeshInstance3D", true, false): m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var far := build(settings, "far")
+	var thin := StandardMaterial3D.new(); thin.grow = true; thin.grow_amount = -0.012      # a touch inside the real one, or it shades it in patches
 	for m: MeshInstance3D in far.find_children("*", "MeshInstance3D", true, false):
 		if m.name != "Eyes":
 			m.owner = null; m.reparent(sk, false); m.name = "Shadow" + m.name; m.skeleton = NodePath(".."); m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			if m.name in ["ShadowShirt", "ShadowTrousers", "ShadowBody", "ShadowPads"]: m.material_override = thin
 	far.free()
 
 ## Name and number, set from ready-drawn letters into one small picture: the front in the left half, the back in the right. 512 pixels to 36 cm.

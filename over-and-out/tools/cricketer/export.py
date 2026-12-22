@@ -32,7 +32,7 @@ from mathutils.kdtree import KDTree
 for n in ITEMS:
     z, F = D[n]; key = f'{WORK}/ao_{n}.npy'; small = {'Pads': .12, 'BatGloves': .06, 'KeeperGloves': .06, 'Helmet': .14, 'Shoes': .16}.get(n, .28)
     if not (os.path.exists(key) and os.path.getmtime(key) > os.path.getmtime(f'{WORK}/{n}.npz') and len(np.load(key)) == len(z['v'])): np.save(key, shade(n, WHO[n], small))
-    ao = np.load(key); ao = {'Eyes': .62, 'Pads': .25, 'Shirt': .12, 'Trousers': .12}.get(n, 0) * (1 - ao) + ao; ob = new_mesh(n, z['v'], F); me = ob.data; me.shade_smooth()
+    ao = np.load(key); ao = {'Eyes': .62, 'BatGloves': .38, 'Pads': .25, 'Shirt': .12, 'Trousers': .12}.get(n, 0) * (1 - ao) + ao; ob = new_mesh(n, z['v'], F); me = ob.data; me.shade_smooth()
     for name, k in (('UVMap', 'uv'), ('Fields', 'uv2')): me.uv_layers.new(name=name).data.foreach_set('uv', z[k].astype(np.float32).ravel())
     c = z['col'].copy(); c[:, 0] = np.clip(c[:, 0] * ao, 0, 1); a = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); a.data.foreach_set('color', c.astype(np.float32).ravel()); me.color_attributes.active_color = a
     m = bpy.data.materials.new(n); me.materials.append(m)

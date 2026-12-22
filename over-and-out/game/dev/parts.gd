@@ -8,7 +8,7 @@ func _light():
 	var e := Environment.new(); e.background_mode = Environment.BG_COLOR; e.background_color = Color("5b626c"); e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("cdd8ea"); e.ambient_light_energy = 0.38; e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new(); we.environment = e; w.add_child(we)
 	for a in [[Vector3(-40, -35, 0), 0.80, Color("fff3e4"), true], [Vector3(-20, 140, 0), 0.28, Color("bfd4ff"), false]]:
-		var l := DirectionalLight3D.new(); l.rotation_degrees = a[0]; l.light_energy = a[1]; l.light_color = a[2]; l.shadow_enabled = a[3]; l.directional_shadow_max_distance = 12; l.shadow_opacity = 0.8; w.add_child(l)
+		var l := DirectionalLight3D.new(); l.rotation_degrees = a[0]; l.light_energy = a[1]; l.light_color = a[2]; l.shadow_enabled = a[3]; l.directional_shadow_max_distance = 12; l.shadow_opacity = 0.8; l.shadow_bias = 0.04; l.shadow_normal_bias = 1.2; w.add_child(l)
 	var f := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(30, 30); f.mesh = pm; var fm := StandardMaterial3D.new(); fm.albedo_color = Color("3c424b"); fm.roughness = 1; f.material_override = fm; w.add_child(f)
 func _anim(list: Array, tag := "", from := Vector3(-4.6, 1.5, -0.6)) -> Array:                            # as seen by the batting camera: from behind the batter's own right
 	var out := []

@@ -124,7 +124,7 @@ static func _frame(d: Vector3, n: Vector3) -> Basis:
 
 ## How a hand sits on the handle. The top hand's back faces mid-off, the bottom hand's palm faces the ball, and the handle lies
 ## across each palm at a slant, from the first finger to the heel of the hand, which is what lets the wrists hang naturally.
-const HANDS_APART := 0.108
+const HANDS_APART := 0.099
 const PALM_DEEP := 0.030          # from the bones of the hand to the middle of the handle: flesh, glove and half a handle
 const SLANT := 0.50
 const ROLL := {"l": 0.0, "r": 0.52}
@@ -239,6 +239,18 @@ func apply(mix := 1.0, from: Dictionary = {}) -> void:
 	var hip: Vector3 = at["pelvis"]
 	if mix < 1.0 and from.has("hip"): hip = (from["hip"] as Vector3).lerp(hip, mix)
 	sk.set_bone_pose_position(id["pelvis"], hip)
+
+## Running with the bat in the right hand: the arm hangs a little straighter than a sprinter's and the blade points ahead of the runner.
+## Call it after a clip has posed the skeleton. Clips run towards +Z.
+func carry_bat() -> void:
+	var low := sk.get_bone_global_pose(id["lowerarm_r"]); var hand := sk.get_bone_global_pose(id["hand_r"])
+	var fore := (hand.origin - low.origin).normalized(); var want := (fore * 0.55 + Vector3(-0.06, -0.62, 0.22)).normalized()
+	low.basis = Basis(Quaternion(fore, want)) * low.basis; sk.set_bone_global_pose(id["lowerarm_r"], low)
+	var toe := (Vector3(0.10, 0.0, 1.0) + want * 0.30).normalized()
+	var palm := Vector3.RIGHT; palm = (palm - toe * palm.dot(toe)).normalized(); var fingers := palm.cross(toe)      # fingers point down, palm in towards the thigh
+	var r: float = ROLL["r"]; var face := fingers * cos(r) + palm * sin(r); var off := toe.cross(face)
+	var h := grip_basis("r", toe, face, off)
+	hand = sk.get_bone_global_pose(id["hand_r"]); hand.basis = h * hand_rest["r"].transposed() * rest["hand_r"].basis; sk.set_bone_global_pose(id["hand_r"], hand)
 
 func snapshot() -> Dictionary:
 	var d := {}

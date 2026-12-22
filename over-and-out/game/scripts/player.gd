@@ -81,7 +81,7 @@ static func make(r: Role, kit: String, who: int, near := false) -> Player:
 			if not (m.name in ["Shirt", "Trousers", "Body"]): m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.poser = Poser.new(p.sk)
 	if r == Role.BATTER:
-		p.poser.uses_bat = true
+		p.poser.uses_bat = true; p.process_priority = 1      # after the clips, so that the bat hand has the last word
 		p.bat = load("res://models/bat.glb").instantiate(); body.add_child(p.bat)
 		for m: MeshInstance3D in p.bat.find_children("*", "MeshInstance3D", true, false):
 			var w := StandardMaterial3D.new(); w.albedo_texture = tex("willow.png"); w.roughness = 0.5
@@ -101,11 +101,13 @@ func perform(ks: Array, at := 0.0, rate := 1.0, blend := 0.2) -> void:
 	if clip != "" or not poser.uses_bat: _start = PackedFloat32Array()
 	else: _start = _now
 	_from = poser.snapshot(); _mix = 0.0 if blend > 0.0 else 1.0; _mix_time = maxf(blend, 0.001)
+	if clip != "" and role == Role.BATTER: poser.hold_handle("l")
 	clips.stop(true); clip = ""
 	keyset = ks; key_t = at; key_rate = rate
 
 func run_clip(name: String, rate := 1.0, blend := 0.2) -> void:
 	keyset = []
+	if clip == "" and role == Role.BATTER: poser.curl("l", 0.45)      # the left hand comes off the bat to run
 	if clip != name:
 		clips.play(name, blend); clip = name
 	clips.speed_scale = rate
@@ -134,7 +136,9 @@ func _process(dt: float) -> void:
 		if bat:
 			bat.transform = poser.bat_xf
 			_bat_hold = Transform3D(poser.turn["hand_r"] * poser.rest["hand_r"].basis, poser.at["hand_r"]).affine_inverse() * poser.bat_xf
-	elif bat: bat.transform = sk.get_bone_global_pose(poser.id["hand_r"]) * _bat_hold
+	elif bat:
+		if role == Role.BATTER: poser.carry_bat()
+		bat.transform = sk.get_bone_global_pose(poser.id["hand_r"]) * _bat_hold
 
 func _between_wickets(dt: float) -> void:
 	wait -= dt
