@@ -165,14 +165,14 @@ static func _dip(a: float, b: float, c: float) -> float:
 	return clampf(0.5 * (a - c) / d, -0.5, 0.5) if d > 0.0001 else 0.0
 func _try(s: String, toe: Vector3, face: Vector3, off: Vector3, hold: Vector3, pole: Vector3, sh: Vector3, l1: float, l2: float, x: Array) -> Array:
 	var shift: float = x[0]; var swing: float = x[1]; var h := grip_basis(s, toe, face, off, shift, x[2]); var w := hold - h.z * _palm(s) - h.y * PALM_DEEP
-	var u := w - sh; var d := clampf(u.length(), 0.05, (l1 + l2) * 0.998); u = u.normalized()
+	var u := w - sh; var far := maxf(0.0, u.length() - (l1 + l2) * 0.985); var short := u.normalized() * far; var d := clampf(u.length(), 0.05, (l1 + l2) * 0.998); u = u.normalized()
 	var side := (pole - u * pole.dot(u)).normalized().rotated(u, swing)
 	var along := (l1 * l1 - l2 * l2 + d * d) / (2.0 * d); var elbow := sh + u * along + side * sqrt(maxf(0.0, l1 * l1 - along * along))
 	var f := h.transposed() * (w - elbow).normalized()                       # the forearm as the hand sees it
 	var flex := atan2(f.y, f.z); var tilt := atan2(f.x, Vector2(f.y, f.z).length())
 	var e: Vector3 = turn["spine_03"].transposed() * (elbow - (at["spine_03"] as Vector3)); var out := e.x if s == "l" else -e.x
 	var inside := maxf(0.0, 0.27 - out) * (1.0 - smoothstep(0.10, 0.24, e.z)) + maxf(0.0, -0.12 - e.z)      # not through the ribs, not far behind the back
-	return [pow(flex / 0.70, 2.0) + pow((tilt - 0.20) / 0.45, 2.0) + 0.5 * shift * shift + 0.25 * swing * swing + 60.0 * inside * inside + 2.0 * pow(x[2] - SLANT, 2.0), h, w, side]
+	return [pow(flex / 0.70, 2.0) + pow((tilt - 0.20) / 0.45, 2.0) + 0.5 * shift * shift + 0.25 * swing * swing + 60.0 * inside * inside + 2.0 * pow(x[2] - SLANT, 2.0) + 900.0 * far * far, h, w, side, short]
 
 func _place(n: String, d: Basis) -> void:
 	var p: String = parent[n]
@@ -227,12 +227,16 @@ func solve(v: PackedFloat32Array) -> void:
 	if uses_bat:
 		var toe := get3(v, "toe").normalized()
 		var face := get3(v, "face"); face = (face - toe * face.dot(toe)).normalized()
-		var g := get3(v, "grip")
+		var g := get3(v, "grip"); var off := toe.cross(face)      # off: towards the outside edge
+		for again in 3:                                       # both hands stay on the handle: if the arms cannot reach it, the bat comes to them
+			var pull := Vector3.ZERO; strain = 0.0
+			for s in SIDES:
+				var fit := _fit_arm(s, toe, face, off, g + toe * (0.0 if s == "l" else HANDS_APART), pole_l if s == "l" else pole_r)
+				grip_turn[s] = fit[0] * hand_rest[s].transposed(); wrist[s] = fit[1]; elbow[s] = fit[2]
+				if fit[3].length_squared() > pull.length_squared(): pull = fit[3]
+			if pull.length() < 0.003: break
+			g -= pull * 1.05
 		bat_xf = Transform3D(Basis((-toe).cross(face), -toe, face), g)
-		var off := toe.cross(face)                              # towards the outside edge
-		for s in SIDES:
-			var fit := _fit_arm(s, toe, face, off, g + toe * (0.0 if s == "l" else HANDS_APART), pole_l if s == "l" else pole_r)
-			grip_turn[s] = fit[0] * hand_rest[s].transposed(); wrist[s] = fit[1]; elbow[s] = fit[2]
 	for s in SIDES:                                         # arms
 		_place("clavicle_" + s, turn["spine_03"])
 		_place("upperarm_" + s, turn["spine_03"])

@@ -111,7 +111,7 @@ def hemmed(P, F, W, uv, uv2, depth=.022, thick=.0022, skip=()):
         nb = {i: [j for f in F for j in f if i in f and j not in l] for i in l[:0]}
         ax = np.linalg.svd(pts - c)[2][2]; body = np.mean([P[i] for f in F[::7] for i in f], 0); ax = ax if (body - c) @ ax > 0 else -ax
         rows = [l]
-        for d, t in ((0.0, thick), (depth, thick * 1.6)):
+        for d, t in ((0.0, thick), (depth, thick * 2.6)):
             r = []
             for i in l:
                 q = P[i] + ax * d; j = i if d == 0 else int(np.argmin(((P0 - q) ** 2).sum(1))); q = q - N[j] * (float((q - P0[j]) @ N[j]) + t)      # the turned-in edge follows the inside of the cloth
