@@ -406,7 +406,7 @@ func _after_hit(dt: float) -> void:
 		p.speed = 0.0; p.goal = p.position; p.roams = false
 		if w == "catch":
 			in_hand = p; p.perform(Moves.catch_at(loc), 0.0, 1.0, 0.08); sfx.hit("ooh", -4.0); sfx.hit("pad", -8.0)
-			hud.shout("CAUGHT!", "Taken at %s" % _place_name(fate["by"]), Hud.CORAL if user_bats else Hud.GOLD, 2.4); striker.roams = false; partner.roams = false
+			hud.shout("CAUGHT!", "Caught and bowled" if fate["by"] == "bowler" else "Taken at %s" % _place_name(fate["by"]), Hud.CORAL if user_bats else Hud.GOLD, 2.4); striker.roams = false; partner.roams = false
 		else:
 			if w == "drop": hud.shout("DROPPED!", "A life for the batter", Hud.GOLD if user_bats else Hud.CORAL, 1.8); sfx.hit("ooh", -5.0); ground.excite(0.4)
 			in_hand = p; p.perform(Moves.fielder_pick, 0.0, 1.0, 0.10)

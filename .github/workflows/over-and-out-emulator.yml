@@ -14,6 +14,11 @@ jobs:
   device:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # "swiftshader_indirect" cannot run Godot's shaders (it allows too few uniforms, and the screen stays white).
+        gpu: [swangle_indirect, host, guest]
     steps:
       - uses: actions/checkout@v4
       - name: Let the emulator use hardware acceleration
@@ -21,6 +26,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: A screen for the "host" graphics to draw on
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri libegl1 libglx-mesa0 mesa-vulkan-drivers > /dev/null
+          Xvfb :7 -screen 0 1280x1024x24 +extension GLX > /dev/null 2>&1 &
+          echo "DISPLAY=:7" >> "$GITHUB_ENV"
       - name: Play it
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -32,15 +42,15 @@ jobs:
           ram-size: 4096M
           disk-size: 6G
           cores: 4
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: bash over-and-out/tests/emulator.sh "$RUNNER_TEMP/device" over-and-out/release/OverAndOut.apk
       - name: Publish what the emulator saw
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "$RUNNER_TEMP/device"; echo "run ${{ github.run_number }} ${GITHUB_SHA::7}" > "$RUNNER_TEMP/device/which-run.txt"
-          cd "$RUNNER_TEMP/device" && tar czf ../pictures.tgz .
+          mkdir -p "$RUNNER_TEMP/device"; echo "run ${{ github.run_number }} ${GITHUB_SHA::7} ${{ matrix.gpu }}" > "$RUNNER_TEMP/device/which-run.txt"
+          cd "$RUNNER_TEMP/device" && tar czf ../pictures-${{ matrix.gpu }}.tgz .
           export GH_REPO="$GITHUB_REPOSITORY"
           gh release view over-and-out-device >/dev/null 2>&1 || gh release create over-and-out-device --target "$GITHUB_SHA" --prerelease --title "Over & Out on the emulator" --notes "Pictures and notes from the last run on an Android emulator. The game itself is on over-and-out-latest."
-          gh release upload over-and-out-device ../pictures.tgz --clobber
+          gh release upload over-and-out-device ../pictures-${{ matrix.gpu }}.tgz --clobber
