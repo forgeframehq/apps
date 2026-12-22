@@ -221,14 +221,14 @@ func _map() -> void:                                          # small field plan
 	if m.ball_node.visible: draw_circle(c + (Vector2(m.ball_node.position.x, m.ball_node.position.z) * k * flip).limit_length(98), 3.5, Color.WHITE, true, -1, true)
 
 func _timing(a: float) -> void:
-	var c := Vector2(size.x / 2, 172 + _pads.y); var w := 170.0
+	var c := Vector2(size.x * 0.73, 286 + _pads.y); var w := 170.0
 	_plate(Rect2(c - Vector2(w + 20, 58), Vector2(w * 2 + 40, 92)), Color(INK, 0.80 * a), 14)
 	draw_rect(Rect2(c + Vector2(-w, 4), Vector2(w * 2, 12)), Color(CORAL, a)); draw_rect(Rect2(c + Vector2(-w * 0.71, 4), Vector2(w * 1.42, 12)), Color(GOLD, a)); draw_rect(Rect2(c + Vector2(-w * 0.19, 4), Vector2(w * 0.38, 12)), Color(0.35, 0.85, 0.45, a))
 	var x := c.x + timing / 1.4 * w; draw_colored_polygon([Vector2(x, c.y + 1), Vector2(x - 10, c.y - 13), Vector2(x + 10, c.y - 13)], Color(CREAM, a)); draw_rect(Rect2(x - 2, c.y, 4, 20), Color(CREAM, a))
 	_txt(bold, c + Vector2(0, -22), timing_word, 34, Color(CREAM, a), 1); _txt(semi, c + Vector2(-w, -22), "EARLY", 20, Color(CREAM, 0.6 * a)); _txt(semi, c + Vector2(w, -22), "LATE", 20, Color(CREAM, 0.6 * a), 2)
 
 func _banner() -> void:
-	var a := minf(1.0, banner_t * 4.0); var y := size.y * (0.27 if m.cut != "intro" else 0.84); var h := 128.0 if banner_sub != "" else 100.0
+	var a := minf(1.0, banner_t * 4.0); var y := size.y * (0.27 if m.cut == "" or (m.cut != "intro" and m.cut_t < 0.0) else 0.84); var h := 128.0 if banner_sub != "" else 100.0
 	draw_colored_polygon([Vector2(size.x * 0.27, y - 78), Vector2(size.x * 0.75, y - 78), Vector2(size.x * 0.73, y - 78 + h), Vector2(size.x * 0.25, y - 78 + h)], Color(INK, 0.86 * a))
 	draw_colored_polygon([Vector2(size.x * 0.27, y - 78), Vector2(size.x * 0.28, y - 78), Vector2(size.x * 0.26, y - 78 + h), Vector2(size.x * 0.25, y - 78 + h)], Color(banner_c, a))
 	_txt(bold, Vector2(size.x / 2, y + 6), banner, 84, Color(banner_c, a), 1)

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Plays the APK on an Android emulator with real taps and swipes, saving pictures. Coordinates are for a 2400 x 1080 screen.
+OUT=$1; APK=$2; P=com.forgeframe.overandout; mkdir -p "$OUT"
+shot(){ adb exec-out screencap -p > "$OUT/$1.png"; echo "$(date +%T) $1" >> "$OUT/notes.txt"; }
+tap(){ adb shell input tap $1 $2; }
+adb install -r "$APK" | tee -a "$OUT/notes.txt"; adb logcat -c
+adb shell am start -W -n $P/com.godot.game.GodotAppLauncher 2>&1 | tee -a "$OUT/notes.txt" | grep -q Error && adb shell monkey -p $P -c android.intent.category.LAUNCHER 1
+sleep 25; adb shell wm size >> "$OUT/notes.txt"; shot 01_title
+tap 1200 500; sleep 5; shot 02_menu
+tap 1899 669; sleep 6; shot 03_how; tap 540 978; sleep 5; shot 04_how2; tap 100 85; sleep 4
+tap 525 585; sleep 5; shot 05_teams; tap 1437 978; sleep 6; shot 06_bat_start
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do adb shell input swipe 1650 500 1500 820 90; shot "07_bat_$(printf %02d $i)"; sleep 0.6; done
+adb shell input keyevent 4; sleep 4; shot 08_back_to_menu
+tap 1224 585; sleep 4; tap 1437 978; sleep 9; shot 09_bowl_ready; tap 1050 1010; tap 2175 855
+for i in 1 2 3 4 5 6 7 8 9 10; do tap 1900 700; shot "10_bowl_$(printf %02d $i)"; sleep 0.4; done
+adb shell pidof $P > "$OUT/still-running.txt" && echo "still running" >> "$OUT/notes.txt" || echo "NOT RUNNING" >> "$OUT/notes.txt"
+adb logcat -d | grep -iE "godot|overandout|AndroidRuntime|FATAL" | tail -150 > "$OUT/log.txt"
+adb shell dumpsys package $P | grep -E "versionName|versionCode|primaryCpuAbi" >> "$OUT/notes.txt"

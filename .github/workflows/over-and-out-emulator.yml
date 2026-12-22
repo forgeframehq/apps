@@ -1,0 +1,46 @@
+name: Over & Out - try the APK on an emulator
+
+# The APK is built and signed in a Claude session, where the signing key is, and handed over in over-and-out/release.
+# This plays that same file on an Android emulator and puts the pictures on the "over-and-out-device" release.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['over-and-out/tests/emulator-run.txt']
+
+permissions:
+  contents: write  # attaches the pictures to the release
+
+jobs:
+  device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Play it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          ram-size: 4096M
+          disk-size: 6G
+          cores: 4
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash over-and-out/tests/emulator.sh "$RUNNER_TEMP/device" over-and-out/release/OverAndOut.apk
+      - name: Publish what the emulator saw
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/device"; echo "run ${{ github.run_number }} ${GITHUB_SHA::7}" > "$RUNNER_TEMP/device/which-run.txt"
+          cd "$RUNNER_TEMP/device" && tar czf ../pictures.tgz .
+          export GH_REPO="$GITHUB_REPOSITORY"
+          gh release view over-and-out-device >/dev/null 2>&1 || gh release create over-and-out-device --target "$GITHUB_SHA" --prerelease --title "Over & Out on the emulator" --notes "Pictures and notes from the last run on an Android emulator. The game itself is on over-and-out-latest."
+          gh release upload over-and-out-device ../pictures.tgz --clobber
