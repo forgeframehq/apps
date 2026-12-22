@@ -174,11 +174,13 @@ def hand_skin(it, cuff, grow, fgrow, back_pal, palm_pal):
         u = sorted({i for q in side[k] for i in q}); m = {i: j for j, i in enumerate(u)}; it.add(P[u], [tuple(m[i] for i in q) for q in side[k]], pal, W[u])
 
 def cuff(it, s, r0, r1, L, pal, band):
-    e, d = HEAD['hand_' + s], HEAD['lowerarm_' + s] - HEAD['hand_' + s]; d = d / np.linalg.norm(d); x = ACROSS[s] - d * (ACROSS[s] @ d); x /= np.linalg.norm(x); y = np.cross(d, x); n = 40; W = one('twist_' + s) * .96 + one('hand_' + s) * .04
+    """The wrist of a glove. It starts under the leather of the hand and ends on the forearm, and bends with both, so there is never a gap."""
+    e, d = HEAD['hand_' + s], HEAD['lowerarm_' + s] - HEAD['hand_' + s]; d = d / np.linalg.norm(d); x = ACROSS[s] - d * (ACROSS[s] @ d); x /= np.linalg.norm(x); y = np.cross(d, x); n = 40
+    at = lambda t: one('hand_' + s) * (1 - float(smooth(-.020, .030, t))) + one('twist_' + s) * float(smooth(-.020, .030, t))
     ring = lambda t, r: [e + d * t + (x * math.cos(a) * 1.10 + y * math.sin(a) * .86) * r for a in np.linspace(0, 2 * math.pi, n, endpoint=False)]
-    prof = [(-.020, r0 - .007), (-.016, r0 - .001)] + [(L * k, r0 + (r1 - r0) * k + .0016 * abs(math.sin(k * 3 * math.pi)) ** .6) for k in np.linspace(.08, .94, 15)] + [(L, r1 - .001), (L + .0015, r1 - .004), (L - .001, r1 - .008), (L - .02, r1 - .011)]
-    it.grid([ring(t, r) for t, r in prof], pal, W, close=True)
-    c = [e + d * L * .42 + (x * math.cos(a) * 1.10 + y * math.sin(a) * .86) * (r0 + (r1 - r0) * .42 + .0022) for a in np.linspace(0, 2 * math.pi, 48, endpoint=False)]; it.tube(c, .0125, band, W, n=10, flat=.16, up=np.array(c) - (e + d * L * .42), loop=True)
+    prof = [(-.030, r0 - .006), (-.026, r0 + .0005)] + [(-.026 + (L + .026) * k, r0 + (r1 - r0) * k + .0010 * math.sin(k * math.pi)) for k in np.linspace(.06, .95, 17)] + [(L, r1 - .001), (L + .0015, r1 - .004), (L - .001, r1 - .008), (L - .015, r1 - .011)]
+    it.grid([ring(t, r) for t, r in prof], pal, np.repeat([at(t) for t, r in prof], n, 0), close=True)
+    m = L * .62; k = (m + .026) / (L + .026); c = [e + d * m + (x * math.cos(a) * 1.10 + y * math.sin(a) * .86) * (r0 + (r1 - r0) * k + .0012) for a in np.linspace(0, 2 * math.pi, 48, endpoint=False)]; it.tube(c, .0100, band, at(m), n=10, flat=.16, up=np.array(c) - (e + d * m), loop=True)
 
 def gloves():
     """Batting gloves: a leather hand with rolls of padding on the back of every finger, split where the finger bends."""
@@ -194,7 +196,7 @@ def gloves():
         for k in (2, 3):
             b = f'thumb_0{k}_{s}'; a, e = HEAD[b], TAIL[b]; d = e - a; m = HEAD[f'middle_01_{s}'] - HEAD[f'hand_{s}']; n = up * .75 + ACROSS[s] * .55; n = n - d * (n @ d) / (d @ d); n /= np.linalg.norm(n)
             it.tube([a + d * t + n * .0085 for t in np.linspace(.12, .90, 7)], .0142, GLOVE, one(b), n=14, flat=.72, up=n)
-        cuff(it, s, .0315, .0365, .064, GLOVE, TRIM)
+        cuff(it, s, .0325, .0345, .046, GLOVE, TRIM)
     it.done('BatGloves')
 def keeper():
     it = Item(); hand_skin(it, .22, .0095, .0068, MAIN, TRIM)

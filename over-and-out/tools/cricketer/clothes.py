@@ -102,7 +102,7 @@ def boundary(F):
 def hemmed(P, F, W, uv, uv2, depth=.022, thick=.0022, skip=()):
     """Turns every open edge under, so the cloth has a thickness you can see."""
     P, W, uv, uv2, F = list(P), list(W), list(uv), list(uv2), list(F); me = new_mesh('n', P, [f for f in F]); N = nor(me.data); bpy.data.objects.remove(me)
-    face_of = {}
+    face_of = {}; P0 = np.array(P)
     for f in F:
         for i in range(len(f)): face_of[(f[i], f[(i + 1) % len(f)])] = f
     for k, l in enumerate(boundary(F)):
@@ -113,7 +113,9 @@ def hemmed(P, F, W, uv, uv2, depth=.022, thick=.0022, skip=()):
         rows = [l]
         for d, t in ((0.0, thick), (depth, thick * 1.6)):
             r = []
-            for i in l: r.append(len(P)); P.append(P[i] - N[i] * t + ax * d); W.append(W[i]); uv.append(uv[i]); uv2.append(uv2[i])
+            for i in l:
+                q = P[i] + ax * d; j = i if d == 0 else int(np.argmin(((P0 - q) ** 2).sum(1))); q = q - N[j] * (float((q - P0[j]) @ N[j]) + t)      # the turned-in edge follows the inside of the cloth
+                r.append(len(P)); P.append(q); W.append(W[j]); uv.append(uv[i]); uv2.append(uv2[i])
             rows.append(r)
         for a, b in zip(rows, rows[1:]):
             for i in range(len(l)):

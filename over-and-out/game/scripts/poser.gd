@@ -27,6 +27,7 @@ var turn := {}            # bone name -> world turn from rest, this frame
 var at := {}              # bone name -> position, this frame
 var bat_xf := Transform3D()
 var uses_bat := false
+var strain := 0.0          # how awkward the last pose is for the wrists and elbows; about 1 is comfortable, 5 looks wrong
 var pole_l := Vector3(0.75, -0.25, -0.15)
 var pole_r := Vector3(-0.55, -0.80, -0.10)
 var _curl := {"l": -1.0, "r": -1.0}
@@ -124,15 +125,54 @@ static func _frame(d: Vector3, n: Vector3) -> Basis:
 
 ## How a hand sits on the handle. The top hand's back faces mid-off, the bottom hand's palm faces the ball, and the handle lies
 ## across each palm at a slant, from the first finger to the heel of the hand, which is what lets the wrists hang naturally.
-const HANDS_APART := 0.099
+const HANDS_APART := 0.088
 const PALM_DEEP := 0.030          # from the bones of the hand to the middle of the handle: flesh, glove and half a handle
-const SLANT := 0.50
-const ROLL := {"l": 0.0, "r": 0.52}
+const SLANT := 0.45          # how far the handle lies off square to the hand: least with the elbows bent, more as the arms straighten
+var slant := {"l": SLANT, "r": SLANT}
+const ROLL := {"l": 1.85, "r": 1.0}
 func _palm(s: String) -> float: return _r("middle_01_" + s).distance_to(_r("hand_" + s)) - (0.030 if s == "l" else 0.040)
-static func grip_basis(s: String, toe: Vector3, face: Vector3, off: Vector3) -> Basis:
-	var r: float = ROLL[s]; var fingers := face * cos(r) - off * sin(r); var palm := (off * cos(r) + face * sin(r)) * (-1.0 if s == "l" else 1.0)
-	var d := fingers * cos(SLANT) + toe * sin(SLANT)
-	return Basis(toe * cos(SLANT) - fingers * sin(SLANT), palm, d)
+static func grip_basis(s: String, toe: Vector3, face: Vector3, off: Vector3, shift := 0.0, sl := SLANT) -> Basis:
+	var r: float = ROLL[s] + shift; var fingers := face * cos(r) - off * sin(r); var palm := (off * cos(r) + face * sin(r)) * (-1.0 if s == "l" else 1.0)
+	var d := fingers * cos(sl) + toe * sin(sl)
+	return Basis(toe * cos(sl) - fingers * sin(sl), palm, d)
+
+## Finds the arm for one hand on the bat. Two things may give: where round the handle the hand sits (a little) and which way the elbow
+## points. It takes the pair that leaves the wrist closest to straight, so the wrist never bends further than a real one does.
+## Returns the hand's basis, where the wrist is, and the direction of the elbow.
+const TURNS := [-0.60, -0.40, -0.20, 0.0, 0.20, 0.40, 0.60]
+const SWINGS := [-1.35, -0.9, -0.45, 0.0, 0.45, 0.9, 1.35]
+const SLANTS := [0.30, 0.50, 0.70, 0.90]
+func _fit_arm(s: String, toe: Vector3, face: Vector3, off: Vector3, hold: Vector3, pole: Vector3) -> Array:
+	var chest: Basis = turn["spine_03"]; var sh: Vector3 = at["spine_03"] + chest * (_r("upperarm_" + s) - _r("spine_03"))
+	var up := clampf((hold - sh).normalized().y + 0.25, 0.0, 1.0)
+	if up > 0.0:
+		var cl: Vector3 = at["spine_03"] + chest * (_r("clavicle_" + s) - _r("spine_03"))
+		sh = cl + chest * Basis(Vector3.BACK, (1.0 if s == "l" else -1.0) * up * 0.42) * (_r("upperarm_" + s) - _r("clavicle_" + s))
+	var l1 := _r("upperarm_" + s).distance_to(_r("lowerarm_" + s)); var l2 := _r("lowerarm_" + s).distance_to(_r("hand_" + s))
+	var x := [0.0, 0.0, SLANT]      # round the handle, elbow, slant; each improved in turn
+	for go in [[1, SWINGS], [2, SLANTS], [0, TURNS], [1, [-0.25, 0.0, 0.25]], [2, [-0.12, 0.0, 0.12]], [0, [-0.12, 0.0, 0.12]]]:
+		var c := []; var bi := 0; var k: int = go[0]; var from: float = x[k] if go[1].size() == 3 and go[1][1] == 0.0 else 0.0
+		for i in go[1].size():
+			x[k] = from + go[1][i]; c.append(_try(s, toe, face, off, hold, pole, sh, l1, l2, x)[0])
+			if c[i] < c[bi]: bi = i
+		x[k] = from + go[1][bi]
+		if bi > 0 and bi < c.size() - 1: x[k] += (go[1][1] - go[1][0]) * _dip(c[bi - 1], c[bi], c[bi + 1])
+		x[2] = clampf(x[2], SLANTS[0], SLANTS[-1])
+	var got := _try(s, toe, face, off, hold, pole, sh, l1, l2, x); strain += got[0]; slant[s] = x[2]
+	return got.slice(1)
+static func _dip(a: float, b: float, c: float) -> float:
+	var d := a - 2.0 * b + c
+	return clampf(0.5 * (a - c) / d, -0.5, 0.5) if d > 0.0001 else 0.0
+func _try(s: String, toe: Vector3, face: Vector3, off: Vector3, hold: Vector3, pole: Vector3, sh: Vector3, l1: float, l2: float, x: Array) -> Array:
+	var shift: float = x[0]; var swing: float = x[1]; var h := grip_basis(s, toe, face, off, shift, x[2]); var w := hold - h.z * _palm(s) - h.y * PALM_DEEP
+	var u := w - sh; var d := clampf(u.length(), 0.05, (l1 + l2) * 0.998); u = u.normalized()
+	var side := (pole - u * pole.dot(u)).normalized().rotated(u, swing)
+	var along := (l1 * l1 - l2 * l2 + d * d) / (2.0 * d); var elbow := sh + u * along + side * sqrt(maxf(0.0, l1 * l1 - along * along))
+	var f := h.transposed() * (w - elbow).normalized()                       # the forearm as the hand sees it
+	var flex := atan2(f.y, f.z); var tilt := atan2(f.x, Vector2(f.y, f.z).length())
+	var e: Vector3 = turn["spine_03"].transposed() * (elbow - (at["spine_03"] as Vector3)); var out := e.x if s == "l" else -e.x
+	var inside := maxf(0.0, 0.27 - out) * (1.0 - smoothstep(0.10, 0.24, e.z)) + maxf(0.0, -0.12 - e.z)      # not through the ribs, not far behind the back
+	return [pow(flex / 0.70, 2.0) + pow((tilt - 0.20) / 0.45, 2.0) + 0.5 * shift * shift + 0.25 * swing * swing + 60.0 * inside * inside + 2.0 * pow(x[2] - SLANT, 2.0), h, w, side]
 
 func _place(n: String, d: Basis) -> void:
 	var p: String = parent[n]
@@ -183,23 +223,22 @@ func solve(v: PackedFloat32Array) -> void:
 		turn["foot_" + s] = flat * Basis(Vector3.RIGHT, deg_to_rad(lift))
 		_place("ball_" + s, flat if lift > 0.0 else turn["foot_" + s])
 	var wrist := {"l": get3(v, "lh"), "r": get3(v, "rh")}
-	var grip_turn := {}
+	var grip_turn := {}; var elbow := {}; strain = 0.0
 	if uses_bat:
 		var toe := get3(v, "toe").normalized()
 		var face := get3(v, "face"); face = (face - toe * face.dot(toe)).normalized()
 		var g := get3(v, "grip")
 		bat_xf = Transform3D(Basis((-toe).cross(face), -toe, face), g)
 		var off := toe.cross(face)                              # towards the outside edge
-		for s in SIDES:                                      # orthodox grip, fixed to the bat: the V of each thumb and finger runs down the back of it
-			var h := grip_basis(s, toe, face, off)
-			grip_turn[s] = h * hand_rest[s].transposed()
-			wrist[s] = g + toe * (0.0 if s == "l" else HANDS_APART) - h.z * _palm(s) - h.y * PALM_DEEP
+		for s in SIDES:
+			var fit := _fit_arm(s, toe, face, off, g + toe * (0.0 if s == "l" else HANDS_APART), pole_l if s == "l" else pole_r)
+			grip_turn[s] = fit[0] * hand_rest[s].transposed(); wrist[s] = fit[1]; elbow[s] = fit[2]
 	for s in SIDES:                                         # arms
 		_place("clavicle_" + s, turn["spine_03"])
 		_place("upperarm_" + s, turn["spine_03"])
 		var target: Vector3 = wrist[s]
 		var pole: Vector3 = pole_l if s == "l" else pole_r
-		if uses_bat and s == "r": pole = pole.lerp(turn["spine_03"] * Vector3(-0.45, -0.95, 0.10), smoothstep(40.0, 70.0, v[ch]))      # once the chest has come round, the elbow hangs from it
+		if uses_bat: pole = elbow[s]
 		var ang := v[o["arm"]]; var take := v[o["arm"] + 1]
 		if s == "r" and take > 0.0:
 			var a := deg_to_rad(ang)
@@ -229,6 +268,8 @@ func solve(v: PackedFloat32Array) -> void:
 
 ## Writes the solved pose to the skeleton; mix < 1 blends from what is there (a clip or a snapshot).
 func apply(mix := 1.0, from: Dictionary = {}) -> void:
+	if uses_bat:
+		for s in SIDES: hold_handle(s)
 	for n in main:
 		var p: String = parent[n]
 		var g: Basis = turn[n] * rest[n].basis
@@ -259,10 +300,12 @@ func snapshot() -> Dictionary:
 	return d
 
 ## Wraps the fingers and thumb of one hand round the bat handle: every joint is laid on a circle about the handle, one bone after another.
+var _laid := {"l": -1.0, "r": -1.0}
 func hold_handle(s: String) -> void:
-	_curl[s] = 1.0
+	if absf(_laid[s] - slant[s]) < 0.03 and _curl[s] == 1.0: return
+	_curl[s] = 1.0; _laid[s] = slant[s]; var sl: float = slant[s]
 	var h: Basis = hand_rest[s]; var at0 := _r("hand_" + s); var inv := h.transposed()
-	var axis := Vector3(cos(SLANT), 0, sin(SLANT)); var away := Vector3(-sin(SLANT), 0, cos(SLANT)); var mid := Vector3(0, PALM_DEEP, _palm(s))
+	var axis := Vector3(cos(sl), 0, sin(sl)); var away := Vector3(-sin(sl), 0, cos(sl)); var mid := Vector3(0, PALM_DEEP, _palm(s))
 	for f in ["index", "middle", "ring", "pinky", "thumb"]:
 		var way := -1.0 if f == "thumb" else 1.0; var ring := 0.0330 if f == "thumb" else 0.0310
 		var p3: Vector3 = inv * (_r("%s_01_%s" % [f, s]) - at0); var held := Basis.IDENTITY

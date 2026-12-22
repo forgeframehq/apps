@@ -28,21 +28,21 @@ const STAND := {
 	"grip": [-0.04, 0.80, 0.36], "toe": [-0.22, -0.95, 0.02], "face": [0.85, 0.0, 0.45]}
 const LIFT := {
 	"lf": [0.30, 0, 0.02, 24, 0], "rf": [-0.30, 0, 0.0, 2, 0], "hip": [-0.03, -0.17, -0.02], "hipr": [6, 14, 2], "chest": [0, 32, 4], "head": [76, 16, 0],
-	"grip": [-0.25, 1.02, 0.27], "toe": [-0.50, 0.84, 0.10], "face": [0.3, 0.1, 0.9]}
+	"grip": [-0.30, 1.08, 0.31], "toe": [-0.52, 0.80, 0.22], "face": [0.45, 0.2, 0.86]}
 
 ## The two stances. READY: bat already up, hands by the back hip, blade towards the slips. TAP: bat by the back foot, hands by the front thigh.
 const READY := {
 	"lf": [0.27, 0, 0.03, 30, 0], "rf": [-0.25, 0, 0.0, 0, 0], "hip": [0.0, -0.165, -0.05], "hipr": [16, 18, 0], "chest": [22, 38, 2], "head": [76, 12, 0],
-	"grip": [-0.08, 0.96, 0.33], "toe": [-0.58, 0.62, 0.52], "face": [0.55, 0.05, 0.83]}
+	"grip": [-0.20, 0.98, 0.36], "toe": [-0.42, 0.80, 0.42], "face": [0.70, 0.10, 0.70]}
 const TAP := {
 	"lf": [0.24, 0, 0.03, 30, 0], "rf": [-0.24, 0, 0.0, 0, 0], "hip": [0.0, -0.13, -0.06], "hipr": [16, 20, 0], "chest": [24, 42, 2], "head": [76, 14, 0],
-	"grip": [0.02, 0.80, 0.36], "toe": [-0.24, -0.97, 0.02], "face": [0.95, -0.23, 0.10]}
+	"grip": [0.02, 0.78, 0.31], "toe": [-0.20, -0.94, 0.28], "face": [0.95, -0.25, 0.0]}
 
 static func setup() -> void:
 	if stance.size() > 0: return
-	var ease := READY.duplicate(true); ease["hip"] = [0.0, -0.185, -0.05]; ease["grip"] = [-0.09, 0.94, 0.33]; ease["toe"] = [-0.60, 0.58, 0.54]
+	var ease := READY.duplicate(true); ease["hip"] = [0.0, -0.185, -0.05]; ease["grip"] = [-0.21, 0.96, 0.36]; ease["toe"] = [-0.45, 0.77, 0.44]
 	stance = Poser.keys([[0.0, READY], [0.7, ease], [1.4, READY]])
-	var up := TAP.duplicate(true); up["grip"] = [0.00, 0.84, 0.35]; up["toe"] = [-0.36, -0.93, 0.03]; up["hip"] = [0.0, -0.12, -0.06]
+	var up := TAP.duplicate(true); up["grip"] = [0.00, 0.80, 0.30]; up["toe"] = [-0.32, -0.88, 0.32]; up["hip"] = [0.0, -0.12, -0.06]
 	stance_tap = Poser.keys([[0.0, TAP], [0.30, TAP], [0.44, up], [0.56, TAP], [0.74, up], [0.86, TAP], [1.9, TAP]])
 	backlift = Poser.keys([[0.0, READY], [0.42, LIFT], [0.8, LIFT]]); backlift_tap = Poser.keys([[0.0, TAP], [0.42, LIFT], [0.8, LIFT]])
 	# Right-arm fast. Time 0 is the start of the leap, REL is the release; z = 0 is where the front foot lands.
