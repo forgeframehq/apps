@@ -12,7 +12,7 @@ func _initialize():
 			print("z %5.1f swing %4.1f  h %.2f  t %.3f  x at bat %.2f  start vx line %.2f" % [z, sw, q.y, t, q.x, p["pts"][60].x])
 	print("worst landing error m: ", worst)
 	if worst > 0.05: print("FAIL landing"); quit(1); return
-	var homes := Rules.FIELD.duplicate(); homes["bowler"] = Vector2(-0.6, 6.5)
+	var homes := Rules.FIELDS["Balanced"].duplicate(); homes["bowler"] = Vector2(-0.6, 6.5)
 	for skill in [0.015, 0.035, 0.06, 0.10]:
 		for loft in [false, true]:
 			var n := 500; var tot := 0; var w := 0; var c := {}
@@ -25,7 +25,7 @@ func _initialize():
 				a = rng.randf_range(-100, -10) if bx - pre.x < 0.3 else rng.randf_range(-20, 100)
 				var k := Rules.pick_stroke(a, pre.y, bx - pre.x, loft, false)
 				var tc := Ball.time_at_z(p, bz + Rules.STROKES[k][0]); var cp := Ball.at(p, tc)
-				var s := Rules.strike(k, a, rng.randfn(0, skill), bx - cp.x, cp.y, loft, rng, 0.11)
+				var s := Rules.strike(k, {"angle": a, "err": rng.randfn(0, skill), "wide": bx - cp.x, "height": cp.y, "loft": loft, "fit": 0.9, "window": 0.11}, rng)
 				var r := ""; var runs := 0
 				if s["contact"] == "none": r = Rules.beaten(p, bx, bz, true)["what"]
 				else:

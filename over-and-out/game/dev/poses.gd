@@ -6,10 +6,10 @@ func _initialize():
 	var w := Node3D.new(); root.add_child(w)
 	var env := WorldEnvironment.new(); env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR; env.environment.background_color = Color(.42,.55,.42)
-	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.environment.ambient_light_color = Color(.6,.7,.9); env.environment.ambient_light_energy = .5
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.environment.ambient_light_color = Color(.6,.7,.9); env.environment.ambient_light_energy = .32
 	env.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	w.add_child(env)
-	var sun := DirectionalLight3D.new(); sun.rotation = Vector3(-.8, .5, 0); sun.light_energy = 1.1; sun.shadow_enabled = true; w.add_child(sun)
+	var sun := DirectionalLight3D.new(); sun.rotation = Vector3(-.8, .5, 0); sun.light_energy = .62; sun.shadow_enabled = true; w.add_child(sun)
 	var fl := MeshInstance3D.new(); fl.mesh = PlaneMesh.new(); fl.mesh.size = Vector2(40,40); fl.material_override = Player.plain("fl", Color(.35,.5,.3)); w.add_child(fl)
 	var cam := Camera3D.new(); cam.fov = 24; w.add_child(cam)
 	await process_frame
@@ -33,7 +33,7 @@ func _initialize():
 		for view in 2:
 			var list := []
 			for k in ts.size():
-				var p := Player.make(role, "herons" if role == Player.Role.BATTER else ("umpire" if role == Player.Role.UMPIRE else "kites"), k % 3); w.add_child(p); list.append(p)
+				var p := Player.make(role, "herons" if role == Player.Role.BATTER else ("umpire" if role == Player.Role.UMPIRE else "kites"), k % 4 if n == "tones" else 0); w.add_child(p); list.append(p)
 				p.rotation.y = yaw + (0.0 if view == 0 else PI * .5)
 				p.set_process(false)
 				var v := Poser.sample(ks, ts[k]); p.poser.solve(v); p.poser.apply()

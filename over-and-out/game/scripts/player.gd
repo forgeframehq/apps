@@ -32,18 +32,6 @@ var _step := 0.0
 
 static func tex(path: String) -> Texture2D: return load("res://art/" + path)
 
-static func cloth(kit: String) -> StandardMaterial3D:
-	if not _mats.has(kit):
-		var m := StandardMaterial3D.new()
-		if kit == "umpire": m.albedo_color = Color(0.93, 0.93, 0.90)
-		else: m.albedo_texture = tex("kit_%s.png" % kit)
-		m.roughness = 0.9; m.metallic_specular = 0.25
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		m.normal_enabled = true; m.normal_texture = tex("cloth_n.png"); m.normal_scale = 0.32
-		m.uv1_triplanar = false
-		_mats[kit] = m
-	return _mats[kit]
-
 static func plain(name: String, c: Color, rough := 0.7, metal := 0.0) -> StandardMaterial3D:
 	if not _mats.has(name):
 		var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; m.metallic = metal
@@ -51,49 +39,47 @@ static func plain(name: String, c: Color, rough := 0.7, metal := 0.0) -> Standar
 		_mats[name] = m
 	return _mats[name]
 
+## The teams are made up. colours: shirt, trim, bat grip; edge: small strengths used by the computer and the bowling.
 const TEAM := {
-	"herons": [Color("145c96"), Color("ffd240")],
-	"kites": [Color("8e1a20"), Color("ffe8c4")],
-	"umpire": [Color("f2efe2"), Color("20242c")],
+	"herons": {"name": "HERONS", "town": "Saltmarsh", "c": [Color("1660b8"), Color("ffd23c")], "bat": 0.02, "bowl": 0.0, "line": "Steady hands, strong off the front foot"},
+	"kites": {"name": "KITES", "town": "Redcliff", "c": [Color("b01e2c"), Color("ffe9c8")], "bat": 0.0, "bowl": 0.02, "line": "Quick bowlers who hit the deck hard"},
+	"otters": {"name": "OTTERS", "town": "Greenwater", "c": [Color("0f7a4c"), Color("f4f7ee")], "bat": 0.01, "bowl": 0.01, "line": "Sharp in the field, hard to shift"},
+	"embers": {"name": "EMBERS", "town": "Ashfield", "c": [Color("33343d"), Color("ff8a2a")], "bat": 0.03, "bowl": -0.01, "line": "Swing at everything, ask questions later"},
 }
+const TONES := [Vector3(1, 1, 1), Vector3(0.52, 0.42, 0.36), Vector3(0.76, 0.66, 0.58), Vector3(0.90, 0.84, 0.78)]
+const DARK := {"Bowler": [Vector3(2.0, 1.95, 1.9), Vector3(1.7, 1.6, 1.55), Vector3(3.0, 3.1, 3.2), Vector3(2.3, 2.3, 2.3)]}      # this model starts out dark
+const REF := {"Batter": 0.030, "Bowler": 0.0102, "Fielder": 0.0091, "Keeper": 0.0148, "Umpire": 1.0}
+
+static func dress(model: String, kit: String, tone: int) -> ShaderMaterial:
+	var key := "%s/%s/%d" % [model, kit, tone]
+	if not _mats.has(key):
+		var m := ShaderMaterial.new(); m.shader = load("res://art/squad.gdshader"); var f := "sq_" + model.to_lower()
+		m.set_shader_parameter("skin_tex", tex(f + ".png")); m.set_shader_parameter("mask_tex", tex(f + "_mask.png"))
+		if ResourceLoader.exists("res://art/" + f + "_n.png"): m.set_shader_parameter("bump_tex", tex(f + "_n.png"))
+		else: m.set_shader_parameter("bump", 0.0)
+		if TEAM.has(kit):
+			m.set_shader_parameter("main_c", TEAM[kit]["c"][0]); m.set_shader_parameter("trim_c", TEAM[kit]["c"][1])
+		m.set_shader_parameter("ref", REF[model]); m.set_shader_parameter("tone", DARK.get(model, TONES)[tone % 4])
+		_mats[key] = m
+	return _mats[key]
 
 static func make(r: Role, kit: String, tone: int) -> Player:
-	if _scene == null: _scene = load("res://models/player.glb")
+	if _scene == null: _scene = load("res://models/squad.glb")
 	var p := Player.new(); p.role = r
 	var body: Node3D = _scene.instantiate(); p.add_child(body)
 	p.sk = body.find_children("*", "Skeleton3D", true, false)[0]
 	p.clips = body.find_children("*", "AnimationPlayer", true, false)[0]
 	for a in p.clips.get_animation_list(): p.clips.get_animation(a).loop_mode = Animation.LOOP_LINEAR
-	var show := ["Skin", "Eyes", "Shirt", "Trousers", "Shoes"]
-	match r:
-		Role.BATTER: show += ["Helmet", "Pad_l", "Pad_r", "PadTop_l", "PadTop_r", "BatGloves", "Hair"]
-		Role.KEEPER: show += ["Cap", "KeeperGloves", "Hair", "Pad_l", "Pad_r"]
-		Role.BOWLER: show += ["Hair"]
-		Role.UMPIRE: show += ["Cap", "Hair"]
-		_: show += (["Cap", "Hair"] if tone != 1 else ["Hair"])
-	var main_c: Color = TEAM[kit][0]; var trim_c: Color = TEAM[kit][1]
+	var model: String = {Role.BATTER: "Batter", Role.KEEPER: "Keeper", Role.BOWLER: "Bowler" if tone % 2 == 1 else "Fielder", Role.UMPIRE: "Umpire"}.get(r, "Fielder" if tone != 1 else "Bowler")
+	var c: Array = TEAM[kit]["c"] if TEAM.has(kit) else [Color.WHITE, Color.WHITE]
 	for m: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
-		if not (m.name in show): m.queue_free(); continue
-		if m.name == "Eyes": m.visibility_range_end = 22.0
-		if m.name in ["Eyes", "Hair", "BatGloves", "KeeperGloves"]: m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if m.name != model and not (r == Role.BATTER and m.name == "BatGloves"): m.free(); continue
+		if m.name == model: m.set_surface_override_material(0, dress(model, kit, tone)); continue
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for i in m.mesh.get_surface_count():
-			var n := m.mesh.surface_get_material(i).resource_name
-			var mat: Material = null
-			match n:
-				"Skin":
-					var key := "skin%d" % tone
-					if not _mats.has(key):
-						var s := StandardMaterial3D.new(); s.albedo_texture = tex(key + ".png"); s.roughness = 0.62; s.metallic_specular = 0.35
-						s.rim_enabled = true; s.rim = 0.25; s.rim_tint = 0.8
-						_mats[key] = s
-					mat = _mats[key]
-				"Shirt": mat = cloth(kit)
-				"Trousers": mat = cloth(kit) if kit != "umpire" else plain("ump_legs", Color("1d222b"), 0.9)
-				"KitMain": mat = plain(kit + "_main", main_c, 0.45)
-				"KitTrim": mat = plain(kit + "_trim", trim_c, 0.6)
-				"PadTrim": mat = plain(kit + "_strap", main_c.darkened(0.2), 0.8)
-				"ShoeTrim": mat = plain(kit + "_shoe", main_c, 0.6)
-			if mat: m.set_surface_override_material(i, mat)
+			match m.mesh.surface_get_material(i).resource_name:
+				"KitMain": m.set_surface_override_material(i, plain(kit + "_main", c[0], 0.6))
+				"KitTrim": m.set_surface_override_material(i, plain(kit + "_trim", c[1], 0.7))
 	p.poser = Poser.new(p.sk)
 	if r == Role.BATTER:
 		p.poser.uses_bat = true
@@ -101,11 +87,11 @@ static func make(r: Role, kit: String, tone: int) -> Player:
 		for m: MeshInstance3D in p.bat.find_children("*", "MeshInstance3D", true, false):
 			var w := StandardMaterial3D.new(); w.albedo_texture = tex("willow.png"); w.roughness = 0.5
 			m.set_surface_override_material(0, w)
-			m.set_surface_override_material(1, plain(kit + "_grip", trim_c, 0.8))
+			m.set_surface_override_material(1, plain(kit + "_grip", c[1], 0.8))
 		for s in Poser.SIDES: p.poser.curl(s, 1.0)
 	elif r == Role.BOWLER:
 		p.poser.curl("r", 0.45); p.poser.curl("l", 0.35)
-	else:
+	elif r != Role.KEEPER:
 		for s in Poser.SIDES: p.poser.curl(s, 0.35)
 	p.roams = r == Role.FIELDER or r == Role.KEEPER
 	return p

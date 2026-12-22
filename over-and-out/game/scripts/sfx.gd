@@ -3,6 +3,7 @@ extends Node
 var _pool: Array[AudioStreamPlayer] = []
 var _bed: AudioStreamPlayer
 var on := true
+var lift := 0.0               # how worked up the crowd is, 0..1
 
 func _ready() -> void:
 	for i in 10:
@@ -20,3 +21,9 @@ func hit(name: String, db := 0.0, pitch := 1.0) -> void:
 
 func set_on(v: bool) -> void:
 	on = v; _bed.stream_paused = not v
+
+func _process(dt: float) -> void:
+	lift = move_toward(lift, 0.0, dt * 0.22); _bed.volume_db = lerpf(_bed.volume_db, -18.0 + lift * 9.0, minf(1.0, dt * 3.0)); _bed.pitch_scale = 1.0 + lift * 0.05
+
+func buzz(ms: int) -> void:
+	if on: Input.vibrate_handheld(ms)
