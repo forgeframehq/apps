@@ -1,0 +1,42 @@
+"""Stage 5: puts every item on the shared skeleton, works out the soft shade in the corners, adds the running clips and writes the model.
+Usage: export.py <UAL1_Standard.glb> <cricketer.glb>"""
+from rig import *
+import sys, os
+from clips import build_clips
+UAL, OUT = sys.argv[1:3]
+ITEMS = [n for n in ('Body', 'Eyes', 'Hair_crop', 'Hair_top', 'Shirt', 'Trousers', 'Shoes', 'Helmet', 'Cap', 'Hat', 'Pads', 'BatGloves', 'KeeperGloves') if os.path.exists(f'{WORK}/{n}.npz')]
+arm = fresh(); D = {n: load(n) for n in ITEMS}
+
+def shade(name, blockers, reach=.28, floor=.30, rays=56):
+    vs, fs = [], []
+    for n in blockers:
+        if n in D: z, F = D[n]; k = len(vs); vs += (z['v'] + (z['m_strapped'] if name == 'Pads' and 'm_strapped' in z.files else 0)).tolist(); fs += [[i + k for i in f] for f in F]
+    tree = BVHTree.FromPolygons(vs, fs); z, F = D[name]; me = new_mesh('t', z['v'], F); N = nor(me.data); bpy.data.objects.remove(me)
+    u = (np.arange(rays) + .5) / rays; ph = np.arange(rays) * 2.399963; dirs = [Vector((math.sqrt(a) * math.cos(b), math.sqrt(a) * math.sin(b), math.sqrt(1 - a))) for a, b in zip(u, ph)]; out = np.empty(len(N))
+    for i, (p, n) in enumerate(zip(z['v'], N)):
+        n = Vector(n); q = Vector((0, 0, 1)).rotation_difference(n); o = Vector(p) + n * .003; lit = 0.0
+        for d in dirs:
+            h = tree.ray_cast(o, q @ d, reach)[3]; lit += 1.0 if h is None else min(1.0, (h / reach) ** 1.4)
+        out[i] = floor + (1 - floor) * (lit / rays) ** 1.1
+    return out
+CLOTH = ['Body', 'Shirt', 'Trousers', 'Shoes']
+WHO = {'Body': CLOTH, 'Shirt': CLOTH, 'Trousers': CLOTH, 'Shoes': CLOTH, 'Eyes': ['Body'], 'Hair_crop': ['Body', 'Shirt'], 'Hair_top': ['Body', 'Shirt'], 'Helmet': ['Helmet', 'Body'], 'Cap': ['Cap'], 'Hat': ['Hat'], 'Pads': ['Pads', 'Trousers', 'Shoes'], 'BatGloves': ['BatGloves'], 'KeeperGloves': ['KeeperGloves']}
+for n in ITEMS:
+    z, F = D[n]; key = f'{WORK}/ao_{n}.npy'; small = {'Pads': .12, 'BatGloves': .06, 'KeeperGloves': .06, 'Helmet': .14, 'Shoes': .16}.get(n, .28)
+    if not (os.path.exists(key) and os.path.getmtime(key) > os.path.getmtime(f'{WORK}/{n}.npz') and len(np.load(key)) == len(z['v'])): np.save(key, shade(n, WHO[n], small))
+    ao = np.load(key); ao = {'Eyes': .62, 'Pads': .25, 'Shirt': .12, 'Trousers': .12}.get(n, 0) * (1 - ao) + ao; ob = new_mesh(n, z['v'], F); me = ob.data; me.shade_smooth()
+    for name, k in (('UVMap', 'uv'), ('Fields', 'uv2')): me.uv_layers.new(name=name).data.foreach_set('uv', z[k].astype(np.float32).ravel())
+    c = z['col'].copy(); c[:, 0] = np.clip(c[:, 0] * ao, 0, 1); a = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); a.data.foreach_set('color', c.astype(np.float32).ravel()); me.color_attributes.active_color = a
+    m = bpy.data.materials.new(n); m.use_nodes = True; me.materials.append(m)
+    for i, b in enumerate(NAMES):
+        w = z['w'][:, i]; ids = np.nonzero(w > .004)[0]; g = ob.vertex_groups.new(name=b)
+        for j in ids: g.add([int(j)], float(w[j]), 'REPLACE')
+    mo = [k for k in z.files if k.startswith('m_')]
+    if mo:
+        ob.shape_key_add(name='Basis')
+        for k in mo: ob.shape_key_add(name=k[2:]).data.foreach_set('co', (z['v'] + z[k]).ravel())
+    ob.parent = arm; ob.modifiers.new('Armature', 'ARMATURE').object = arm
+build_clips(arm, UAL)
+bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_animation_mode='NLA_TRACKS', export_yup=True, export_skins=True, export_all_influences=False, export_force_sampling=True, export_optimize_animation_size=True,
+                          export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_morph=True, export_morph_normal=True, export_morph_animation=False)
+print('wrote', OUT, os.path.getsize(OUT) // 1024, 'KB')
