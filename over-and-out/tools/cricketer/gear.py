@@ -174,7 +174,7 @@ def hand_skin(it, cuff, grow, fgrow, back_pal, palm_pal):
         u = sorted({i for q in side[k] for i in q}); m = {i: j for j, i in enumerate(u)}; it.add(P[u], [tuple(m[i] for i in q) for q in side[k]], pal, W[u])
 
 def cuff(it, s, r0, r1, L, pal, band):
-    e, d = HEAD['hand_' + s], HEAD['lowerarm_' + s] - HEAD['hand_' + s]; d = d / np.linalg.norm(d); x = ACROSS[s] - d * (ACROSS[s] @ d); x /= np.linalg.norm(x); y = np.cross(d, x); n = 40; W = one('twist_' + s) * .55 + one('hand_' + s) * .45
+    e, d = HEAD['hand_' + s], HEAD['lowerarm_' + s] - HEAD['hand_' + s]; d = d / np.linalg.norm(d); x = ACROSS[s] - d * (ACROSS[s] @ d); x /= np.linalg.norm(x); y = np.cross(d, x); n = 40; W = one('twist_' + s) * .96 + one('hand_' + s) * .04
     ring = lambda t, r: [e + d * t + (x * math.cos(a) * 1.10 + y * math.sin(a) * .86) * r for a in np.linspace(0, 2 * math.pi, n, endpoint=False)]
     prof = [(-.012, r0 - .004), (-.006, r0)] + [(L * k, r0 + (r1 - r0) * k + .0016 * abs(math.sin(k * 3 * math.pi)) ** .6) for k in np.linspace(.08, .94, 15)] + [(L, r1 - .001), (L + .001, r1 - .005), (L - .02, r1 - .006)]
     it.grid([ring(t, r) for t, r in prof], pal, W, close=True)
@@ -194,7 +194,7 @@ def gloves():
         for k in (2, 3):
             b = f'thumb_0{k}_{s}'; a, e = HEAD[b], TAIL[b]; d = e - a; m = HEAD[f'middle_01_{s}'] - HEAD[f'hand_{s}']; n = up * .75 + ACROSS[s] * .55; n = n - d * (n @ d) / (d @ d); n /= np.linalg.norm(n)
             it.tube([a + d * t + n * .0085 for t in np.linspace(.12, .90, 7)], .0142, GLOVE, one(b), n=14, flat=.72, up=n)
-        cuff(it, s, .037, .043, .070, GLOVE, TRIM)
+        cuff(it, s, .036, .040, .066, GLOVE, TRIM)
     it.done('BatGloves')
 def keeper():
     it = Item(); hand_skin(it, .22, .0095, .0068, MAIN, TRIM)

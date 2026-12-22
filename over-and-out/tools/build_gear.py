@@ -15,12 +15,12 @@ def loft(rows, m, cap=True):
             f = bm.faces.new((a[i], b[i], b[(i + 1) % n], a[(i + 1) % n])); f.material_index = m
             for l in f.loops: l[uv].uv = (.5 - l.vert.co.x / .108, (-l.vert.co.z - .20) / .565)
     if cap: bm.faces.new(R[0]).material_index = m; bm.faces.new(R[-1][::-1]).material_index = m
-# handle: 8 cm above the top hand down to the shoulder of the blade
-rows = []
-for k in range(15):
-    z = .085 - k * .0215; r = .0165 + (.0035 if k % 2 else 0) * .5 + (.004 if k == 0 else 0)
-    rows.append([Vector((r * math.cos(a), r * 1.12 * math.sin(a), z)) for a in [2 * math.pi * i / 12 for i in range(12)]])
-loft(rows, 1)
+# handle: 6.6 cm above the top hand down to the shoulder of the blade
+rows = []; N = 28
+for t in (.0, .45, .75, .93, 1): rows.append((.066 - .008 * t, .0215 * math.sqrt(1 - (1 - t) ** 2) + .001))      # rounded end
+for k in range(1, 93):
+    z = .058 - k * .003; rows.append((z, .0188 + .0018 * math.exp(-((z - .058) / .012) ** 2) + (.0007 if k % 3 == 0 else 0) - .0020 * max(0, (-.17 - z) / .05)))      # a ribbed rubber sleeve, a little thicker at the end
+loft([[Vector((r * math.cos(a), r * 1.10 * math.sin(a), z)) for a in [2 * math.pi * i / N for i in range(N)]] for z, r in rows], 1)
 # blade: flat-ish front face (-y), spined back (+y) with the swell low down
 rows = []
 for k in range(23):

@@ -125,10 +125,10 @@ static func _frame(d: Vector3, n: Vector3) -> Basis:
 ## How a hand sits on the handle. The top hand's back faces mid-off, the bottom hand's palm faces the ball, and the handle lies
 ## across each palm at a slant, from the first finger to the heel of the hand, which is what lets the wrists hang naturally.
 const HANDS_APART := 0.108
-const PALM_DEEP := 0.036          # from the bones of the hand to the middle of the handle: flesh, glove and half a handle
+const PALM_DEEP := 0.030          # from the bones of the hand to the middle of the handle: flesh, glove and half a handle
 const SLANT := 0.50
 const ROLL := {"l": 0.0, "r": 0.52}
-func _palm(s: String) -> float: return _r("middle_01_" + s).distance_to(_r("hand_" + s)) - 0.012
+func _palm(s: String) -> float: return _r("middle_01_" + s).distance_to(_r("hand_" + s)) - (0.030 if s == "l" else 0.040)
 static func grip_basis(s: String, toe: Vector3, face: Vector3, off: Vector3) -> Basis:
 	var r: float = ROLL[s]; var fingers := face * cos(r) - off * sin(r); var palm := (off * cos(r) + face * sin(r)) * (-1.0 if s == "l" else 1.0)
 	var d := fingers * cos(SLANT) + toe * sin(SLANT)
@@ -252,15 +252,15 @@ func hold_handle(s: String) -> void:
 	var h: Basis = hand_rest[s]; var at0 := _r("hand_" + s); var inv := h.transposed()
 	var axis := Vector3(cos(SLANT), 0, sin(SLANT)); var away := Vector3(-sin(SLANT), 0, cos(SLANT)); var mid := Vector3(0, PALM_DEEP, _palm(s))
 	for f in ["index", "middle", "ring", "pinky", "thumb"]:
-		var way := -1.0 if f == "thumb" else 1.0; var ring := 0.0315 if f == "thumb" else 0.0300
+		var way := -1.0 if f == "thumb" else 1.0; var ring := 0.0330 if f == "thumb" else 0.0310
 		var p3: Vector3 = inv * (_r("%s_01_%s" % [f, s]) - at0); var held := Basis.IDENTITY
 		for k in 3:
 			var n: String = "%s_0%d_%s" % [f, k + 1, s]; var next := _r("%s_0%d_%s" % [f, k + 2, s]) if k < 2 else _r(n) + (_r(n) - _r("%s_0%d_%s" % [f, k, s])) * 0.85
 			var bone: Vector3 = inv * (next - _r(n)); var l := bone.length(); var rel := p3 - mid
 			var p := Vector2(rel.dot(away) * way, rel.y)          # seen along the handle; wrapping goes from the palm (y below), out along x, to y above
-			var go := _wrap(p, l * (0.93 if f == "thumb" else 1.0), ring) - p
-			var along := axis * (l * 0.36 if f == "thumb" else 0.0)
-			if f == "thumb" and k == 0: go = Vector2(0.35, 0.75) * l; along = axis * l * 0.62      # the ball of the thumb only leans over
+			var go := _wrap(p, l * (0.97 if f == "thumb" else 1.0), ring) - p
+			var along := axis * (l * 0.22 if f == "thumb" else 0.0)
+			if f == "thumb" and k == 0: go = Vector2(0.10, 0.85) * l; along = axis * l * 0.50      # the ball of the thumb only leans over
 			var want := (away * go.x * way + Vector3(0, go.y, 0) + along).normalized()
 			var d := Basis(Quaternion((h * bone).normalized(), (h * want).normalized()))
 			var loc: Basis = (held * rest[parent[n]].basis).transposed() * (d * rest[n].basis)
