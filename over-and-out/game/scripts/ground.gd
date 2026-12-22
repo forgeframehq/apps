@@ -33,9 +33,9 @@ func _light() -> void:
 	e.background_mode = Environment.BG_SKY; e.sky = sky
 	e.sky_rotation = Vector3(0, deg_to_rad(-90.0), 0)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.66, 0.76, 0.95); e.ambient_light_energy = 0.55
+	e.ambient_light_color = Color(0.72, 0.78, 0.90); e.ambient_light_energy = 0.46
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC; e.tonemap_white = 1.6
-	e.adjustment_enabled = true; e.adjustment_contrast = 1.06; e.adjustment_saturation = 1.10
+	e.adjustment_enabled = true; e.adjustment_contrast = 1.04; e.adjustment_saturation = 0.94
 	e.fog_enabled = true; e.fog_light_color = Color(0.68, 0.79, 0.92); e.fog_density = 0.0009; e.fog_sky_affect = 0.0
 	var w := WorldEnvironment.new(); w.environment = e; add_child(w)
 	sun = DirectionalLight3D.new()
@@ -193,7 +193,7 @@ func _stands() -> void:
 			for a: float in [a0, a1]:                                              # side walls
 				_quad(st, P.call(a, o0, -0.2 if y0 < 3 else y0 - 1.1), P.call(a, back, -0.2 if y0 < 3 else y0 - 1.1), P.call(a, back, yb + 0.4), P.call(a, o0, y0 + 0.75), conc.darkened(0.12))
 		var far := 28.6 if tall else 20.4; var top := 14.9 if tall else 7.6
-		_quad(st, P.call(a0, far, -0.2), P.call(a1, far, -0.2), P.call(a1, far, top + 4.2), P.call(a0, far, top + 4.2), Color(0.80, 0.84, 0.87))
+		_quad(st, P.call(a0, far, -0.2), P.call(a1, far, -0.2), P.call(a1, far, top + 4.2), P.call(a0, far, top + 4.2), Color(0.42, 0.47, 0.54))
 		if tall: _quad(st, P.call(a0, 18.6, 5.0), P.call(a1, 18.6, 5.0), P.call(a1, 18.6, 8.4), P.call(a0, 18.6, 8.4), dark)
 		var ro := 11.5 if not tall else 15.5; var ry := top + 5.4                 # roof with a trim edge
 		_quad(st, P.call(a0, ro, ry), P.call(a1, ro, ry), P.call(a1, far + 1.0, ry - 1.2), P.call(a0, far + 1.0, ry - 1.2), Color(0.94, 0.95, 0.96))
@@ -207,8 +207,11 @@ func _stands() -> void:
 	_mesh(st.commit(), m)
 	# people: a body box, a head, and arms that go up when the crowd is excited
 	var pm := SurfaceTool.new(); pm.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_box(pm, Vector3(0, 0.62, 0), Vector3(0.40, 0.56, 0.24), Color(1, 1, 1, 0)); _box(pm, Vector3(0, 1.04, 0.02), Vector3(0.19, 0.24, 0.20), Color(0, 0, 0, 0.5)); _box(pm, Vector3(0, 1.17, -0.01), Vector3(0.21, 0.07, 0.22), Color(0, 0, 0, 0.7))
-	for s in [-1.0, 1.0]: _box(pm, Vector3(s * 0.25, 0.66, 0.08), Vector3(0.09, 0.42, 0.10), Color(0, 0, 0, 1.0))
+	var body := Color(1, 1, 1, 0); var skin := Color(0, 0, 0, 0.5); var hair := Color(0, 0, 0, 0.7)
+	_turned(pm, [Vector3(0.17, 0.34, 0.12), Vector3(0.19, 0.62, 0.13), Vector3(0.215, 0.82, 0.12), Vector3(0.07, 0.92, 0.06)], 0.0, body, 7)
+	_turned(pm, [Vector3(0.05, 0.90, 0.05), Vector3(0.092, 0.99, 0.10), Vector3(0.098, 1.07, 0.11)], 0.02, skin, 7)
+	_turned(pm, [Vector3(0.108, 1.06, 0.118), Vector3(0.095, 1.14, 0.105), Vector3(0.0, 1.18, 0.0)], 0.0, hair, 7)
+	for s in [-1.0, 1.0]: _box(pm, Vector3(s * 0.235, 0.66, 0.06), Vector3(0.075, 0.38, 0.085), Color(0, 0, 0, 1.0))
 	pm.generate_normals()
 	crowd_mat = _shader("""
 shader_type spatial;
@@ -235,10 +238,20 @@ void fragment() { ALBEDO = tint; ROUGHNESS = 1.0; }
 	for i in range(order.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i); var k: int = order[i]; order[i] = order[j]; order[j] = k
 	for i in seats.size():
-		mm.set_instance_transform(i, seats[order[i]]); mm.set_instance_color(i, cols[order[i]])
+		mm.set_instance_transform(i, seats[order[i]]); mm.set_instance_color(i, cols[order[i]].darkened(rng.randf() * 0.28))
 		mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randf(), 1))
 	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = crowd_mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+
+## A shape turned round an upright axis: each ring is (half width, height, half depth).
+func _turned(st: SurfaceTool, rings: Array, z: float, col: Color, n: int) -> void:
+	for r in rings.size() - 1:
+		var a: Vector3 = rings[r]; var b: Vector3 = rings[r + 1]
+		for i in n:
+			var t0 := TAU * i / n; var t1 := TAU * (i + 1) / n
+			var p := Vector3(cos(t0) * a.x, a.y, sin(t0) * a.z + z); var q := Vector3(cos(t1) * a.x, a.y, sin(t1) * a.z + z)
+			var u := Vector3(cos(t1) * b.x, b.y, sin(t1) * b.z + z); var v := Vector3(cos(t0) * b.x, b.y, sin(t0) * b.z + z)
+			_quad(st, p, q, u, v, col)
 
 func _box(st: SurfaceTool, c: Vector3, s: Vector3, col: Color) -> void:
 	var h := s * 0.5

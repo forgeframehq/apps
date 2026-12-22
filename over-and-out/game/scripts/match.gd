@@ -9,7 +9,7 @@ const TAP_AT := Moves.REL - 0.12          # when a bowler should tap, within the
 
 var state := FRONT
 var t := 0.0                      # seconds in this state
-var opts := {"pace": 1, "cam": 0, "sound": 0, "lag": 0, "you": 0, "opp": 1}      # lag: milliseconds this player tends to be late
+var opts := {"pace": 1, "cam": 1, "sound": 0, "lag": 0, "you": 0, "opp": 1}      # lag: milliseconds this player tends to be late
 var save := {"played": 0, "won": 0, "streak": 0, "best_streak": 0, "sixes": 0, "wickets": 0}
 var mode := "bat"                 # bat, bowl, full, nets
 var user_bats := true
@@ -61,12 +61,12 @@ func _load() -> void:
 	var c := ConfigFile.new()
 	if c.load("user://over.cfg") == OK:
 		for k in save: save[k] = c.get_value("stats", k, save[k])
-		for k in opts: opts[k] = int(c.get_value("opts2", k, opts[k]))
+		for k in opts: opts[k] = int(c.get_value("opts3", k, opts[k]))
 func _save() -> void:
 	if pilot: return
 	var c := ConfigFile.new()
 	for k in save: c.set_value("stats", k, save[k])
-	for k in opts: c.set_value("opts2", k, opts[k])
+	for k in opts: c.set_value("opts3", k, opts[k])
 	c.save("user://over.cfg")
 
 func you() -> String: return Player.TEAM.keys()[opts["you"] % 4]
@@ -321,12 +321,12 @@ func _on_swipe(dir: Vector2, tap: bool) -> void:
 	var push := hud.stick.y * map_flip()                       # towards the bowler is forward
 	_swing(rad_to_deg(atan2(-g.x, g.z)) if not tap else 0.0, hud.loft and not tap, tap, false, 1 if push > 0.4 else (-1 if push < -0.4 else 0))
 
-## foot: 1 forward, -1 back, 0 let the batter choose (nearly as good as choosing right).
+## foot: 1 forward, -1 back, 0 let the batter choose (always sound, as in the first version).
 func _swing(angle: float, loft: bool, tap: bool, soft: bool, foot: int) -> void:
 	played = true; hud.hint = ""; stand_mark.visible = false
 	var bz: float = path["pts"][path["bounce_i"]].z
 	var back := Rules.best_foot(bz) if foot == 0 else foot < 0
-	var fit := Rules.foot_fit(back, bz) * (0.90 if foot == 0 else 1.0)
+	var fit := 1.0 if foot == 0 else Rules.foot_fit(back, bz)
 	var probe := Ball.at(path, maxf(ft, Ball.time_at_z(path, striker.position.z + 0.45)))
 	var kind := Rules.pick_stroke(angle, probe.y, striker.position.x - probe.x, loft, tap)
 	var tc := Ball.time_at_z(path, striker.position.z + Rules.STROKES[kind][1 if back else 0]); var c := Ball.at(path, tc)

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dt53ft08u0l0c"
-path="res://.godot/imported/sq_keeper_n.png-a5bced9916a8b8c2de124af63efdbf06.ctex"
+uid="uid://piov6a53knbo"
+path="res://.godot/imported/kit_otters.png-7e2c4cb708e09431d56b99271b395bee.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/sq_keeper_n.png"
-dest_files=["res://.godot/imported/sq_keeper_n.png-a5bced9916a8b8c2de124af63efdbf06.ctex"]
+source_file="res://art/kit_otters.png"
+dest_files=["res://.godot/imported/kit_otters.png-7e2c4cb708e09431d56b99271b395bee.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

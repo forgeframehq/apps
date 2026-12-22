@@ -227,14 +227,15 @@ func _timing(a: float) -> void:
 	var x := c.x + timing / 1.4 * w; draw_colored_polygon([Vector2(x, c.y + 1), Vector2(x - 10, c.y - 13), Vector2(x + 10, c.y - 13)], Color(CREAM, a)); draw_rect(Rect2(x - 2, c.y, 4, 20), Color(CREAM, a))
 	_txt(bold, c + Vector2(0, -22), timing_word, 34, Color(CREAM, a), 1); _txt(semi, c + Vector2(-w, -22), "EARLY", 20, Color(CREAM, 0.6 * a)); _txt(semi, c + Vector2(w, -22), "LATE", 20, Color(CREAM, 0.6 * a), 2)
 
-func _banner() -> void:
-	var a := minf(1.0, banner_t * 4.0); var y := size.y * (0.27 if m.cut == "" or (m.cut != "intro" and m.cut_t < 0.0) else 0.84); var h := 128.0 if banner_sub != "" else 100.0
-	draw_colored_polygon([Vector2(size.x * 0.27, y - 78), Vector2(size.x * 0.75, y - 78), Vector2(size.x * 0.73, y - 78 + h), Vector2(size.x * 0.25, y - 78 + h)], Color(INK, 0.86 * a))
-	draw_colored_polygon([Vector2(size.x * 0.27, y - 78), Vector2(size.x * 0.28, y - 78), Vector2(size.x * 0.26, y - 78 + h), Vector2(size.x * 0.25, y - 78 + h)], Color(banner_c, a))
-	_txt(bold, Vector2(size.x / 2, y + 6), banner, 84, Color(banner_c, a), 1)
-	if banner_sub != "": _txt(semi, Vector2(size.x / 2, y + 40), banner_sub, 32, Color(CREAM, a), 1)
+func _banner() -> void:                                      # across the top in play; low on the left when a player fills the picture
+	var a := minf(1.0, banner_t * 4.0); var close: bool = m.cut != "" and (m.cut == "intro" or m.cut_t >= 0.0); var h := 128.0 if banner_sub != "" else 100.0
+	var w := maxf(bold.get_string_size(banner, HORIZONTAL_ALIGNMENT_LEFT, -1, 84).x, semi.get_string_size(banner_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x) + 96
+	var x := _pads.x + 24.0 if close else size.x / 2 - w / 2; var y := size.y * 0.84 if close else size.y * 0.27
+	draw_colored_polygon([Vector2(x + 24, y - 78), Vector2(x + w + 24, y - 78), Vector2(x + w, y - 78 + h), Vector2(x, y - 78 + h)], Color(INK, 0.86 * a))
+	draw_colored_polygon([Vector2(x + 24, y - 78), Vector2(x + 38, y - 78), Vector2(x + 14, y - 78 + h), Vector2(x, y - 78 + h)], Color(banner_c, a))
+	_txt(bold, Vector2(x + w / 2 + 14, y + 6), banner, 84, Color(banner_c, a), 1)
+	if banner_sub != "": _txt(semi, Vector2(x + w / 2 + 8, y + 40), banner_sub, 32, Color(CREAM, a), 1)
 
-# ------------------------------------------------------------------ building blocks
 func _label(t: String, f: Font, s: int, c: Color) -> Label:
 	var l := Label.new(); l.text = t; l.add_theme_font_override("font", f); l.add_theme_font_size_override("font_size", s); l.add_theme_color_override("font_color", c); return l
 
@@ -286,15 +287,14 @@ func _logo(s: int) -> Control:
 		var l := _label(w[0], bold, s, w[1]); l.add_theme_color_override("font_shadow_color", Color(INK, 0.7)); l.add_theme_constant_override("shadow_offset_y", int(s * 0.05)); l.add_theme_constant_override("shadow_offset_x", 0); h.add_child(l)
 	return h
 
-func _title() -> void:
-	_shade(Color(INK, 0.0), Color(INK, 0.88), Rect2(0, 0.35, 1, 0.65), true); _shade(Color(INK, 0.55), Color(INK, 0.0), Rect2(0, 0, 1, 0.4), true)
-	_put(_pic("res://art/title.png", 900, 510), Control.PRESET_CENTER, Vector2(0, -100))
-	_put(_logo(168), Control.PRESET_CENTER_BOTTOM, Vector2(0, -96))
-	var tap := _label("TAP TO START", semi, 36, GOLD); _put(tap, Control.PRESET_CENTER_BOTTOM, Vector2(0, -44))
-	var tw := tap.create_tween().set_loops(); tw.tween_property(tap, "modulate:a", 0.35, 0.8); tw.tween_property(tap, "modulate:a", 1.0, 0.8)
-	var b := Button.new(); b.flat = true; b.focus_mode = Control.FOCUS_NONE; b.set_anchors_preset(Control.PRESET_FULL_RECT); _root.add_child(b)
-	for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
-	b.pressed.connect(func(): m.sfx.hit("bat_sweet", -6.0); m.front("menu"))
+func _title() -> void:                                       # one tap to the first ball; everything else is behind the second button
+	_shade(Color(INK, 0.80), Color(INK, 0.0), Rect2(0, 0, 0.62, 1), false)
+	var p := _pic("res://art/title.png", 860, 720); _put(p, Control.PRESET_BOTTOM_RIGHT, Vector2(-_pads.z, 0))
+	var v := _box(true, 22); v.add_child(_logo(150)); v.add_child(_label("Six balls. One chase.", semi, 38, Color(CREAM, 0.9)))
+	var go := _button("PLAY THE OVER", true); go.custom_minimum_size = Vector2(440, 96); go.pressed.connect(func(): m.sfx.hit("bat_sweet", -6.0); m.mode = "bat"; m.start()); v.add_child(go)
+	var more := _button("Bowl, full match, practice"); more.custom_minimum_size = Vector2(440, 78); more.pressed.connect(func(): m.front("menu")); v.add_child(more)
+	for b: Control in [go, more]: b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_put(v, Control.PRESET_CENTER_LEFT, Vector2(80 + _pads.x, 0))
 
 func _tile(t: String, sub: String, art: String, go: Callable) -> Button:
 	var b := Button.new(); b.focus_mode = Control.FOCUS_NONE; b.custom_minimum_size = Vector2(440, 400); b.clip_contents = true

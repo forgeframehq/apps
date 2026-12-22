@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://buej63risqsk4"
-path="res://.godot/imported/sq_umpire_mask.png-3132abf694551ba85770a72c48eff3ca.ctex"
+uid="uid://2d60rjfd5eh7"
+path="res://.godot/imported/kit_embers.png-e6c59ac8047864582396a16e528f1be2.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/sq_umpire_mask.png"
-dest_files=["res://.godot/imported/sq_umpire_mask.png-3132abf694551ba85770a72c48eff3ca.ctex"]
+source_file="res://art/kit_embers.png"
+dest_files=["res://.godot/imported/kit_embers.png-e6c59ac8047864582396a16e528f1be2.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

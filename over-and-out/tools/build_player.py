@@ -133,6 +133,17 @@ def bone_share(v, dl, names): return sum(v[dl].get(IDX[n], 0) for n in names)
 def smooth_verts(bm, vs, n, f=.5):
     for _ in range(n): bmesh.ops.smooth_vert(bm, verts=vs, factor=f, use_axis_x=True, use_axis_y=True, use_axis_z=True)
 
+def tube(bm, pts, r, mat=0, n=6):
+    rings = []
+    for i, p in enumerate(pts):
+        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized(); u = d.orthogonal().normalized(); w = d.cross(u)
+        if rings: 
+            u = (pu - d * pu.dot(d)).normalized(); w = d.cross(u)
+        pu = u; rings.append([bm.verts.new(p + (u * math.cos(2 * math.pi * k / n) + w * math.sin(2 * math.pi * k / n)) * r) for k in range(n)])
+    for a, b in zip(rings, rings[1:]):
+        for k in range(n): bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k])).material_index = mat
+    for e in (rings[0][::-1], rings[-1]): bm.faces.new(e).material_index = mat
+
 LEG = [f'{b}_{s}' for b in ('thigh', 'calf', 'foot', 'ball') for s in SIDES]
 FOOT = [f'{b}_{s}' for b in ('foot', 'ball') for s in SIDES]
 UPARM = [f'upperarm_{s}' for s in SIDES]
@@ -170,9 +181,10 @@ eyes = finish(bm, 'Eyes', [material('EyeWhite', (.86, .84, .80), .25), material(
 rigid(eyes, 'head')
 
 # ---------------------------------------------------------------- clothes
-def cloth_uv(bm, uv, dl):
+def cloth_uv(bm, uv, dl, skip=lambda f: False):
     """Kit atlas: left half front, right half back, bottom strip sleeves/trousers sides kept inside the same projection."""
     for f in bm.faces:
+        if skip(f): continue
         c = f.calc_center_median(); arm_f = sum(bone_share(v, dl, ARM) for v in f.verts) / len(f.verts)
         n = f.normal
         for l in f.loops:
@@ -185,6 +197,20 @@ def cloth_uv(bm, uv, dl):
                 x = max(-w, min(w, p.x)) / w
                 v = .2 + .8 * max(0, min(1, (p.z - .84) / (1.58 - .84)))
                 l[uv].uv = (.25 + .245 * x, v) if n.y < 0 else (.75 - .245 * x, v)
+
+def folds(bm, uv, depth, relay=None):
+    """Real folds: one finer cut of the mesh, then each point moves along its normal by depth(point, normal)."""
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True, smooth=.6)
+    bm.normal_update()
+    if relay: relay()                                        # lay the artwork out again before the cloth is creased, so lettering stays straight
+    bm.normal_update(); move = [(v, v.normal * depth(v.co, v.normal)) for v in bm.verts]
+    for v, m in move: v.co += m
+    bm.normal_update()
+def wob(p, f, k=0.0):
+    from mathutils import noise
+    return noise.noise(Vector((p.x * f + k, p.y * f - k, p.z * f + 2 * k)))
+ridge = lambda x: 1 - 2 * abs(math.sin(math.pi * x)) ** .7                 # round tops, sharp valleys
+bump = lambda x, c, w: math.exp(-((x - c) / w) ** 2)
 
 HIP = float(HEAD['thigh_l'][2])
 keep = np.zeros(len(V), bool)
@@ -199,7 +225,7 @@ for s in SIDES:
     geom = list({e for f in sel for e in f.edges} | {v for f in sel for v in f.verts}) + sel
     bmesh.ops.bisect_plane(bm, geom=geom, plane_co=p, plane_no=d.normalized(), clear_outer=True)
 bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, HIP - .065), plane_no=(0, 0, -1), clear_outer=True)
-bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, HEAD['neck_01'][2] + .012), plane_no=(0, -.25, 1), clear_outer=True)
+bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, HEAD['neck_01'][2] + .002), plane_no=(0, -.50, 1), clear_outer=True)
 bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=.0004)
 loose = [v for v in bm.verts if not v.link_faces]; bmesh.ops.delete(bm, geom=loose, context='VERTS')
 smooth_verts(bm, [v for v in bm.verts if not v.is_boundary], 6)
@@ -227,16 +253,16 @@ collar = [g for g in ring if isinstance(g, bmesh.types.BMFace)]
 nr = sum(math.hypot(v.co.x - nc.x, v.co.y - nc.y) for v in nv) / max(1, len(nv))
 for v in nv:                                                # an even, slightly forward-dipping ring
     a = math.atan2(v.co.y - nc.y, v.co.x - nc.x); r = .5 * nr + .5 * math.hypot(v.co.x - nc.x, v.co.y - nc.y)
-    v.co = Vector((nc.x + r * math.cos(a), nc.y + r * math.sin(a), nc.z + .55 * (v.co.y - nc.y) * .6))
+    v.co = Vector((nc.x + r * math.cos(a), nc.y + r * math.sin(a), nc.z + .50 * (v.co.y - nc.y)))
 for v in nv:
-    o = Vector((v.co.x - nc.x, v.co.y - nc.y, 0)); v.co += Vector((0, 0, .026)) - o * .10
+    o = Vector((v.co.x - nc.x, v.co.y - nc.y, 0)); v.co += Vector((0, 0, .017)) - o * .06
     src = [e.other_vert(v) for e in v.link_edges if e.other_vert(v) not in nv]
     if src:
         for k, w in src[0][dl].items(): v[dl][k] = w
 ring2 = bmesh.ops.extrude_edge_only(bm, edges=[e for e in bm.edges if e.is_boundary and all(v in set(nv) for v in e.verts)])['geom']
 nv2 = [g for g in ring2 if isinstance(g, bmesh.types.BMVert)]
 for v in nv2:
-    o = Vector((v.co.x - nc.x, v.co.y - nc.y, 0)); v.co += Vector((0, 0, -.030)) + o.normalized() * .016
+    o = Vector((v.co.x - nc.x, v.co.y - nc.y, 0)); v.co += Vector((0, 0, -.027 - .012 * max(0, -o.normalized().y))) + o.normalized() * .020
     src = [e.other_vert(v) for e in v.link_edges if e.other_vert(v) in nv]
     if src:
         for k, w in src[0][dl].items(): v[dl][k] = w
@@ -247,7 +273,22 @@ if sum((f.calc_center_median() - Vector((0, mid_y, f.calc_center_median().z))).d
 cloth_uv(bm, uv, dl)
 for f in collar:
     if f.is_valid:
-        for l in f.loops: l[uv].uv = (.16, .1)
+        for l in f.loops: l[uv].uv = (.1445, .1)                  # the trim colour
+def shirt_fold(p, n):
+    side = 1 if p.x > 0 else -1; S = Vector(HEAD['upperarm_l']); ax = abs(p.x)
+    if ax > S.x + .015 and p.z > S.z - .20:                                # sleeve: a few rings, most near the armpit
+        t = (Vector((ax, p.y, p.z)) - S).length
+        return .0045 * ridge(t * 17 + 1.3 * wob(p, 9)) * max(.25, 1 - t * 3)
+    if p.z > HEAD['clavicle_l'][2] - .02: return 0.0
+    h = p.z - HIP; back = 1 if p.y > mid_y else 0
+    pit = Vector((ax - .15, 0, p.z - (S.z - .13))); a = math.atan2(pit.z, -pit.x + .02)      # fans out from the armpit
+    fan = .0060 * ridge(a * 3.1 + 1.2 * wob(p, 6, 3)) * bump(pit.length, .13, .09)
+    waist = .0075 * ridge(h * 11 + ax * (3.2 if back else 4.5) + 1.7 * wob(p, 5, 7)) * bump(h, .10, .11) * (.45 + min(1, ax * 6))
+    drape = .0050 * math.sin(math.atan2(p.y - mid_y, p.x) * 9 + 3 * wob(p, 4, 1)) * max(0, min(1, (.14 - h) / .18))
+    return fan + waist + drape - .012 * max(0, min(1, (.02 - h) / .08))
+def shirt_uv():
+    cloth_uv(bm, uv, dl, lambda f: all(abs(l[uv].uv.x - .1445) < 1e-4 and abs(l[uv].uv.y - .1) < 1e-4 for l in f.loops))
+folds(bm, uv, shirt_fold, shirt_uv)
 shirt = finish(bm, 'Shirt', [material('Shirt', (.8, .8, .8), .85)]); add_groups(shirt); bind(shirt)
 
 keep = np.zeros(len(V), bool)
@@ -273,6 +314,15 @@ for f in bm.faces:                                           # the side stripe i
     for l in f.loops:
         v = l.vert; out = v.normal.x * (1 if v.co.x > 0 else -1) if v.co.z < HIP + .06 else 0
         l[uv].uv = (max(.141, min(.164, .1515 + (.90 - out) * .06)), .02 + .15 * v.co.z)
+KNEE = float(HEAD['calf_l'][2])
+def leg_fold(p, n):
+    if p.z > HIP - .03: return 0.0
+    behind = .5 + .5 * max(-1, min(1, n.y * 1.5)); c = float(HEAD['thigh_l'][0]); a = math.atan2(p.y, abs(p.x) - c)
+    knee = .0075 * ridge((p.z - KNEE) * 15 + .5 * math.cos(a) + 1.5 * wob(p, 6)) * bump(p.z, KNEE + .01, .11) * (.35 + .65 * behind)
+    ankle = .0075 * ridge((p.z - ANK) * 17 + .6 * math.sin(a) + 1.4 * wob(p, 7, 2)) * bump(p.z, ANK + .05, .09)
+    groin = .0060 * ridge((p.z - HIP) * 10 + (abs(p.x) - c) * 7 + wob(p, 6, 4)) * bump(p.z, HIP - .10, .08) * (1 - .6 * behind)
+    return knee + ankle + groin + .0030 * math.sin(a * 4 + 4 * wob(p, 3, 5))
+folds(bm, uv, leg_fold)
 trousers = finish(bm, 'Trousers', [material('Trousers', (.8, .8, .8), .85)]); add_groups(trousers); bind(trousers)
 
 # shoes, grown from the foot of the tights
@@ -287,7 +337,15 @@ for v in bm.verts:
 bm.normal_update()
 for f in bm.faces:
     c = f.calc_center_median(); f.material_index = 1 if c.z < .026 else (2 if c.z < .05 and abs(f.normal.z) < .55 and f.normal.y > -.3 else 0)
-shoes = finish(bm, 'Shoes', [material('Shoe', (.86, .87, .88), .5), material('Sole', (.93, .93, .93), .7), material('ShoeTrim', (.1, .1, .1), .5)]); add_groups(shoes); bind(shoes)
+for s_ in SIDES:                                             # laces across the top of the foot
+    h, b = Vector(HEAD['foot_' + s_]), Vector(HEAD['ball_' + s_]); up = [v for v in bm.verts if (v.co.x > 0) == (s_ == 'l') and v.normal.z > .1]
+    for k in range(5):
+        c = h.lerp(b, .42 + .13 * k); old = set(bm.verts); pts = []
+        for q in np.linspace(-1, 1, 5):
+            x = c.x + q * (.021 + .001 * k); v = min(up, key=lambda v: (v.co.x - x) ** 2 + (v.co.y - c.y) ** 2); pts.append(Vector((x, c.y, v.co.z + .0015)))
+        tube(bm, pts, .0030, 3, 5)
+        for v in set(bm.verts) - old: v[dl][IDX['foot_' + s_]] = 1.0
+shoes = finish(bm, 'Shoes', [material('Shoe', (.74, .75, .77), .5), material('Sole', (.30, .32, .36), .7), material('ShoeTrim', (.1, .1, .1), .5), material('Lace', (.42, .44, .48), .8)]); add_groups(shoes); bind(shoes)
 
 # ---------------------------------------------------------------- hair (short crop) from the scalp
 hc = V[13606:13606]; head_top = float(V[:13380, 2].max())
@@ -404,16 +462,6 @@ bmesh.ops.create_uvsphere(bm, u_segments=8, v_segments=6, radius=.007, matrix=Ma
 bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
 cap = finish(bm, 'Cap', [M_KIT, M_TRIM]); rigid(cap, 'head')
 
-def tube(bm, pts, r, mat=0, n=6):
-    rings = []
-    for i, p in enumerate(pts):
-        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized(); u = d.orthogonal().normalized(); w = d.cross(u)
-        if rings: 
-            u = (pu - d * pu.dot(d)).normalized(); w = d.cross(u)
-        pu = u; rings.append([bm.verts.new(p + (u * math.cos(2 * math.pi * k / n) + w * math.sin(2 * math.pi * k / n)) * r) for k in range(n)])
-    for a, b in zip(rings, rings[1:]):
-        for k in range(n): bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k])).material_index = mat
-    for e in (rings[0][::-1], rings[-1]): bm.faces.new(e).material_index = mat
 
 bm = bmesh.new()
 def low(t):                                                  # t: 270 deg is the face side (-y)
@@ -484,8 +532,8 @@ def gloves(name, grow, finger, mats, cuff):
             for fg in ('index', 'middle', 'ring', 'pinky'):
                 for k, ln in ((1, 1.0), (2, 1.0), (3, .8)):
                     b = f'{fg}_0{k}_{s}'; a, e = Vector(HEAD[b]), Vector(TAIL[b]); d = e - a; n = (back_normal[s] - d.normalized() * back_normal[s].dot(d.normalized())).normalized()
-                    old = set(bm.verts); pts = [a + d * t * ln + n * .0105 for t in (.08, .5, .95)]
-                    tube(bm, pts, .0100, 0, 7)
+                    old = set(bm.verts); pts = [a + d * t * ln + n * .0085 for t in (-.02, .5, 1.02)]
+                    tube(bm, pts, .0128, 0, 8)
                     for v in set(bm.verts) - old: v[dl][IDX[b]] = 1.0
             b = f'hand_{s}'; a = Vector(HEAD[b]); knuck = [Vector(HEAD[f'{f}_01_{s}']) for f in ('index', 'middle', 'ring', 'pinky')]
             for q in knuck:
@@ -498,7 +546,7 @@ for s in SIDES:
     h = HEAD['hand_' + s]; a, b = HEAD['index_01_' + s] - h, HEAD['pinky_01_' + s] - h; n = np.cross(a, b); n /= np.linalg.norm(n)
     curl = (TAIL['middle_03_' + s] - HEAD['middle_01_' + s]); d = HEAD['middle_01_' + s] - h; bend = curl - d * np.dot(curl, d) / np.dot(d, d)
     back_normal[s] = Vector(-n if np.dot(n, bend) > 0 else n)
-gloves('BatGloves', .006, .004, [M_PAD, material('GlovePalm', (.75, .72, .66), .8), M_KIT], .22)
+gloves('BatGloves', .009, .0065, [M_PAD, material('GlovePalm', (.75, .72, .66), .8), M_KIT], .22)
 gloves('KeeperGloves', .012, .010, [M_KIT, material('KeeperPalm', (.85, .45, .1), .8), M_TRIM], .30)
 
 # ---------------------------------------------------------------- hidden helper bones carry the bat, so no bat here: bat.glb is separate
@@ -560,7 +608,28 @@ def build_clips():
     for pb in arm.pose.bones: pb.rotation_quaternion = (1, 0, 0, 0); pb.location = (0, 0, 0)
 build_clips()
 
+# ---------------------------------------------------------------- soft shade in the corners, kept in the vertex colours
+def shade(names, blockers, reach=.30, floor=.34, rays=72):
+    from mathutils.bvhtree import BVHTree
+    vs, fs = [], []
+    for n in blockers:
+        me = bpy.data.objects[n].data; k = len(vs); vs += [v.co.copy() for v in me.vertices]; fs += [[i + k for i in p.vertices] for p in me.polygons]
+    tree = BVHTree.FromPolygons(vs, fs); r = np.random.default_rng(1); u = (np.arange(rays) + .5) / rays; ph = np.arange(rays) * 2.399963
+    dirs = [Vector((math.sqrt(a) * math.cos(b), math.sqrt(a) * math.sin(b), math.sqrt(1 - a))) for a, b in zip(u, ph)]
+    for n in names:
+        me = bpy.data.objects[n].data; att = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+        for v in me.vertices:
+            q = Vector((0, 0, 1)).rotation_difference(v.normal); o = v.co + v.normal * .004; lit = 0.0
+            for d in dirs:
+                h = tree.ray_cast(o, q @ d, reach); lit += 1.0 if h[0] is None else min(1.0, (h[3] / reach) ** 1.5)
+            c = floor + (1 - floor) * (lit / rays) ** 1.1; att.data[v.index].color = (c, c, c, 1)
+        me.color_attributes.active_color = att
+BODY = ['Skin', 'Shirt', 'Trousers', 'Shoes']
+shade(BODY, BODY); shade(['Hair', 'Cap', 'Eyes'], ['Skin', 'Cap']); shade(['Helmet'], ['Helmet', 'Skin'])
+for s in SIDES: shade(['Pad_' + s, 'PadTop_' + s], ['Pad_' + s, 'PadTop_' + s, 'Trousers', 'Shoes'], .16)
+for n in ('BatGloves', 'KeeperGloves'): shade([n], [n], .08)
+
 for o in list(scene.objects):
     if o.type == 'MESH': print(o.name, len(o.data.vertices), sum(len(p.vertices) - 2 for p in o.data.polygons))
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_animation_mode='NLA_TRACKS', export_yup=True, export_skins=True,
-                          export_all_influences=False, export_force_sampling=True, export_optimize_animation_size=True)
+                          export_all_influences=False, export_force_sampling=True, export_optimize_animation_size=True, export_vertex_color='ACTIVE', export_all_vertex_colors=False)
