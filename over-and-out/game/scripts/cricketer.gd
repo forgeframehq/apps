@@ -55,6 +55,8 @@ static func build(settings: Dictionary, size := "near") -> Node3D:
 				for c in [["base", "shirt"], ["side", "side"], ["trim", "trim"], ["collar", "side"], ["ink", "ink"], ["outline", "side"]]: mat.set_shader_parameter(c[0], k[c[1]])
 			"Trousers": mat = shader("trousers"); mat.set_shader_parameter("base", k["trousers"]); mat.set_shader_parameter("trim", k["trim"]); mat.set_shader_parameter("stripes", k["stripe"])
 		for i in m.mesh.get_surface_count(): m.set_surface_override_material(i, mat)
+	if size == "near":      # always the full shapes: the simplified ones make the stripes ragged
+		for m: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false): m.lod_bias = 6.0 if m.name in [&"Shirt", &"Trousers"] else 1.5
 	if size == "near" and not k.has("only"): _light_shadow(body, settings)
 	return body
 

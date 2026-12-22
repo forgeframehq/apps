@@ -171,3 +171,15 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 **A session may not create or edit releases** (`gh api` answers 403). A workflow with `contents: write` does it, started by pushing a small file (`over-and-out/release/publish.txt`).
 
 **Do not turn a light's shadow off to save time in Godot's Compatibility renderer.** Lights with shadows are drawn in a second pass and added differently, so the whole scene goes visibly darker without them. Shorten the shadow distance and shrink the shadow map instead. Do not change the shadow mode during play either: it rebuilds every shader, and on the emulator that froze the game long enough for Android to close it.
+
+**Build a player like a studio does: one skeleton, a body, and separate items.** One-piece generated models fall apart when they move (gear fused to skin). Separate items on one rig can be fixed, recoloured and reused one at a time.
+
+**A broken-looking wrist is usually the bat's fault.** Bending came from the bat's face pointing the wrong way while it was raised, not from the hands. Turn the face through the swing as a real one does, fix the grip (both Vs between the spine and the off edge), then solve elbow and hand together with a cost for bent wrists. Print the angles; do not judge by eye.
+
+**Leg pads are rigid and belong to the shin.** Weighting the top of a pad to the thigh makes it wrap round the leg. Weight all of it to the calf.
+
+**Skin showing through clothes:** leave out the faces that are well covered. Shrinking them is not enough where cloth folds.
+
+**In Godot, give a shadow-only copy its material per surface.** `material_override` on shared skinned meshes gave "material is null" errors when a player was removed, then a crash. And rename nodes before `reparent`: a clash of names renames them silently, and code that looks for the old name then does nothing.
+
+**Automatic LOD tears thin stripes.** Raise `lod_bias` on the clothes of the player closest to the camera.

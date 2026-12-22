@@ -4,9 +4,8 @@ An original one-over cricket game for Android. Bat an over, bowl an over, or pla
 Every team, player, sponsor and ground is made up. Nothing here comes from any other cricket game. What we learned by watching is in `docs/study.md`.
 
 ## Playing
-**Batting.** Left thumb: joystick moves the batter in the crease; once the ball is coming, forward or back picks the foot. Right thumb: swipe where the ball should go as the closing ring meets the small one; tap to block. LOFT hits over the field.
-**Bowling.** Joystick aims, five kinds of ball, three field settings. Press BOWL, then tap when the closing ring meets the target: early goes full, late goes short, far too late is a no ball.
-**Practice** has no end, a choice of length, and "Suit my timing", which shifts the timing window to the player and phone.
+**Batting (0.3 is batting only, seen from behind the batter).** Left thumb: the joystick moves the batter in the crease, then aims once the ball is on its way. Right thumb: DRIVE along the ground or LOFT over the field, pressed when the timing bar is on the bright green.
+Bowling, the full match and replays are paused until the batting is right; their code is still here.
 
 ## Code (`game/scripts`)
 | File | What |
@@ -16,7 +15,8 @@ Every team, player, sponsor and ground is made up. Nothing here comes from any o
 | `ai.gd` | the computer's batter |
 | `ball.gd` | flight, swing, bounce and roll, worked out ahead of time |
 | `poser.gd`, `moves.gd` | two-bone IK, and every hand-posed movement as keys. The bat is aimed at the real contact point |
-| `player.gd` | one cricketer and the four teams; kits are coloured by `art/squad.gdshader` using a mask per model |
+| `cricketer.gd` | dresses the one shared model: which items are worn, build, face, skin, hair, kit colours, name and number. `near` is the batter you play as, `far` everyone else |
+| `player.gd` | one cricketer in the game: the four teams, who is who, which stance they use (`taps`), and moving between poses |
 | `ground.gd`, `hud.gd`, `sfx.gd` | the ground and crowd, the screen, the sounds |
 
 Axes: batter at -Z, bowler at +Z, a right-hander's off side is -X. In the batter's own space +X is the bowler and +Z the off side.
@@ -35,10 +35,12 @@ The APK itself on an Android emulator: put it in `release/`, change `tests/emula
 `build.sh` makes the APK in about 20 seconds, no Gradle. The signing key is in the project's private files, never here.
 
 ## Remaking the art (`tools/`)
-`build_player.py` (skeleton, body and gloves), `build_squad.py` (fits the Meshy cricketers to that skeleton), `game/dev/art.gd` (menu pictures), `build_gear.py` (bat), `make_kits.py`, `make_boards.py`, `make_sky.py`, `make_sounds.py`. Needs `pip install bpy numpy scipy pillow`.
+**Players** (`tools/cricketer`): one skeleton and separate items, made in order: `rig.py`, `body.py`, `clothes.py` (cloth simulation), `garment.py`, `gear.py` (helmet, cap, hat, pads, gloves, shoes), `export.py` (shading, weights, clips, `SIZE=far` for the light version). Also `build_gear.py` (bat), `make_kits.py`, `make_boards.py`, `make_sky.py`, `make_sounds.py`.
+Look at the result with `game/dev/parts.gd` (studio pictures), `reel.gd` (films shots), `wrists.gd` (prints how far each wrist bends and where the Vs of the grip point) and `tune.gd` (searches for easier poses).
+Needs `pip install bpy numpy scipy pillow`.
 
 ## Where things come from
-- Batter: "cricketer" by rg763652 on the Meshy community, CC0 (meshy.ai/posts/01a14ff6-e436-71bf-a4c9-5ec12102a9d8). Bowler, fielder, keeper and umpire: generated for this game with Meshy on a paid plan; made-up people. Re-coloured, reduced and rigged here.
+- Players, kit and gear: made for this game with the tools above. The Meshy models used in 0.2 (`models/squad.glb`, `models/player.glb`, `art/sq_*`) are no longer in the APK.
 - Body shape, skeleton, skin weights: MakeHuman/MPFB assets, CC0 (github.com/makehumancommunity/mpfb2).
 - Run, jog, walk, idle clips: Quaternius Universal Animation Library, CC0. Trees: Quaternius Stylized Nature MegaKit, CC0.
 - Sky: Poly Haven "Kloofendal 48d Partly Cloudy", CC0.
