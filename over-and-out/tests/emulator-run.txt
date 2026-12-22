@@ -1,1 +1,1 @@
-0.2, swangle, waits for the new screen size to settle
+0.2, smaller screen and longer waits
