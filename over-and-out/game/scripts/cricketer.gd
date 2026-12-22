@@ -58,16 +58,18 @@ static func build(settings: Dictionary, size := "near") -> Node3D:
 	if size == "near" and not k.has("only"): _light_shadow(body, settings)
 	return body
 
+static var _thin: StandardMaterial3D        # one for everybody, kept for good: freed with a player it takes the renderer down
 ## The near player's shadow is thrown by the far player's shapes, worn invisibly on the same bones: it looks the same for a tenth of the work.
 static func _light_shadow(body: Node3D, settings: Dictionary) -> void:
 	var sk: Skeleton3D = body.find_children("*", "Skeleton3D", true, false)[0]
 	for m: MeshInstance3D in sk.find_children("*", "MeshInstance3D", true, false): m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var far := build(settings, "far")
-	var thin := StandardMaterial3D.new(); thin.grow = true; thin.grow_amount = -0.020      # a touch inside the real one, or it shades it in patches
+	if _thin == null: _thin = StandardMaterial3D.new(); _thin.grow = true; _thin.grow_amount = -0.022      # a touch inside the real one, or it shades it in patches
 	for m: MeshInstance3D in far.find_children("*", "MeshInstance3D", true, false):
 		if m.name != "Eyes":
-			m.owner = null; m.reparent(sk, false); m.name = "Shadow" + m.name; m.skeleton = NodePath(".."); m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-			if m.name in ["ShadowShirt", "ShadowTrousers", "ShadowBody", "ShadowPads"]: m.material_override = thin
+			var part := String(m.name); m.name = "Shadow" + part; m.owner = null; m.reparent(sk, false); m.skeleton = NodePath(".."); m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			if part in ["Shirt", "Trousers", "Body", "Pads"]:
+				for i in m.mesh.get_surface_count(): m.set_surface_override_material(i, _thin)
 	far.free()
 
 ## Name and number, set from ready-drawn letters into one small picture: the front in the left half, the back in the right. 512 pixels to 36 cm.

@@ -127,11 +127,11 @@ static func _frame(d: Vector3, n: Vector3) -> Basis:
 ## How a hand sits on the handle. The top hand's back faces mid-off, the bottom hand's palm faces the ball, and the handle lies
 ## across each palm at a slant, from the first finger to the heel of the hand, which is what lets the wrists hang naturally.
 const HANDS_APART := 0.088
-const PALM_DEEP := 0.027          # from the bones of the hand to the middle of the handle: flesh, glove and half a handle
+const PALM_DEEP := 0.024          # from the bones of the hand to the middle of the handle: flesh, glove and half a handle
 const SLANT := 0.45          # how far the handle lies off square to the hand: least with the elbows bent, more as the arms straighten
 var slant := {"l": SLANT, "r": SLANT}
 const ROLL := {"l": 0.80, "r": 0.70}
-func _palm(s: String) -> float: return _r("middle_01_" + s).distance_to(_r("hand_" + s)) - (0.040 if s == "l" else 0.052)
+func _palm(s: String) -> float: return _r("middle_01_" + s).distance_to(_r("hand_" + s)) - (0.030 if s == "l" else 0.032)
 static func grip_basis(s: String, toe: Vector3, face: Vector3, off: Vector3, shift := 0.0, sl := SLANT) -> Basis:
 	var r: float = ROLL[s] + shift; var fingers := face * cos(r) - off * sin(r); var palm := (off * cos(r) + face * sin(r)) * (-1.0 if s == "l" else 1.0)
 	var d := fingers * cos(sl) + toe * sin(sl)
@@ -142,7 +142,7 @@ static func grip_basis(s: String, toe: Vector3, face: Vector3, off: Vector3, shi
 ## Returns the hand's basis, where the wrist is, and the direction of the elbow.
 const TURNS := [-0.20, -0.10, 0.0, 0.10, 0.20]
 const SWINGS := [-1.35, -0.9, -0.45, 0.0, 0.45, 0.9, 1.35]
-const SLANTS := [0.30, 0.50, 0.70, 0.90, 1.05]
+const SLANTS := [0.30, 0.45, 0.60, 0.74]
 func _fit_arm(s: String, toe: Vector3, face: Vector3, off: Vector3, hold: Vector3, pole: Vector3) -> Array:
 	var chest: Basis = turn["spine_03"]; var sh: Vector3 = at["spine_03"] + chest * (_r("upperarm_" + s) - _r("spine_03"))
 	var up := clampf((hold - sh).normalized().y + 0.25, 0.0, 1.0)
@@ -312,7 +312,7 @@ func hold_handle(s: String) -> void:
 	var h: Basis = hand_rest[s]; var at0 := _r("hand_" + s); var inv := h.transposed()
 	var axis := Vector3(cos(sl), 0, sin(sl)); var away := Vector3(-sin(sl), 0, cos(sl)); var mid := Vector3(0, PALM_DEEP, _palm(s))
 	for f in ["index", "middle", "ring", "pinky", "thumb"]:
-		var way := -1.0 if f == "thumb" else 1.0; var ring := 0.0330 if f == "thumb" else 0.0310
+		var way := -1.0 if f == "thumb" else 1.0; var ring := 0.0300 if f == "thumb" else 0.0265
 		var p3: Vector3 = inv * (_r("%s_01_%s" % [f, s]) - at0); var held := Basis.IDENTITY
 		for k in 3:
 			var n: String = "%s_0%d_%s" % [f, k + 1, s]; var next := _r("%s_0%d_%s" % [f, k + 2, s]) if k < 2 else _r(n) + (_r(n) - _r("%s_0%d_%s" % [f, k, s])) * 0.85

@@ -1,5 +1,5 @@
 """Stage 4, the gear. Each item is modelled on its own, to real measurements, and worn on the shared skeleton:
-helmet, cap and hat turn with the head; pads strap round the shin and give at the knee; gloves follow every finger; shoes the foot.
+helmet, cap and hat turn with the head; pads strap to the shin and stay with it, so a bent thigh leaves the top flap standing; gloves follow every finger; shoes the foot.
 All designs are ours. Points carry a palette number, not a colour (see PAL), so any team can have any colours.
 """
 from rig import *
@@ -131,21 +131,24 @@ def pads():
     from clothes import cloth_morphs
     it = Item()
     for s in SIDES:
-        sg = 1 if s == 'l' else -1; K, A, T = (HEAD[b + s] for b in ('calf_', 'foot_', 'thigh_')); z0, z1 = A[2] - .012, K[2] + .200; nu, nv = 57, 74
+        sg = 1 if s == 'l' else -1; K, A, T = (HEAD[b + s] for b in ('calf_', 'foot_', 'thigh_')); z0, z1 = A[2] - .012, K[2] + .140; nu, nv = 57, 74
         axis = lambda z: A + (K - A) * ((z - A[2]) / (K[2] - A[2])) if z < K[2] else K + (T - K) * ((z - K[2]) / (T[2] - K[2]))
-        rin = lambda z: float(np.interp(z, [z0, A[2] + .10, A[2] + .26, K[2], z1], [.080, .083, .090, .091, .100]))
+        rin = lambda z: float(np.interp(z, [z0, A[2] + .10, A[2] + .26, K[2], z1], [.076, .079, .086, .088, .098]))
+        def flap(u, z, d):                                   # above the knee the pad is a board that carries straight on up from the shin: it stands in front of the thigh and never wraps it
+            c = K + (axis(z) - K) * np.array((.6, .3, 1)); return np.array((c[0] + sg * u * (.092 - .10 * max(0, z - K[2] - .07)), c[1] - rin(K[2]) + .002 - d + .030 * u * u, z))
         def at(u, z, d): c = axis(z); a = u; r = rin(z) + d; return np.array((c[0] + sg * math.sin(a) * r, c[1] - math.cos(a) * r - .004, z))
         U = np.linspace(-1, 1, nu); fr, bk, wt = [], [], []
         for zq in np.linspace(0, 1, nv):
             end = min(1, zq / .055, (1 - zq) / .050); rnd = math.sqrt(max(0, 1 - (1 - end) ** 2)); z = z0 + (z1 - z0) * zq; h = z - K[2]
-            wide = float(np.interp(h, [z0 - K[2], -.20, -.05, .02, .20], [.94, 1.12, 1.24, 1.26, 1.02])); r1, r2 = [], []
+            wide = float(np.interp(h, [z0 - K[2], -.20, -.05, .02, .20], [.92, 1.08, 1.14, 1.12, 1.00])); r1, r2 = [], []
             knee = float(smooth(-.085, -.070, h) * (1 - smooth(.062, .076, h)))
             for u in U:
                 ed = max(0, 1 - ((abs(u) - .93) / .07) ** 2) ** .5 if abs(u) > .93 else 1
                 shin = abs(math.sin((u * .5 + .5) * 7 * math.pi)) ** .42; roll = abs(math.sin((h + .070) / .132 * 3 * math.pi)) ** .45; wing = abs(math.sin((u * .5 + .5) * 5 * math.pi)) ** .42 if h > 0 else shin
-                d = .013 + (.013 * (shin if h < 0 else wing)) * (1 - knee) + knee * (.015 + .011 * roll) * (1 - .35 * u * u); a = u * wide * (1 - .13 * (1 - rnd)) + .10
-                r1.append(at(a, z, .002 + d * ed * max(.12, rnd))); r2.append(at(a, z, .0))
-            fr.append(r1); bk.append(r2); k = float(smooth(-.02, .16, h)) * .74; w = one('calf_' + s) * (1 - k) + one('thigh_' + s) * k; f = float(smooth(.03, 0, z - z0)) * .25; wt += [w * (1 - f) + one('foot_' + s) * f] * nu
+                d = .010 + (.011 * (shin if h < 0 else wing)) * (1 - knee) + knee * (.013 + .009 * roll) * (1 - .35 * u * u); a = u * wide * (1 - .13 * (1 - rnd)) + .10
+                q = float(smooth(-.05, .125, h)); uu = u * (1 - .10 * (1 - rnd))
+                r1.append(at(a, z, .002 + d * ed * max(.12, rnd)) * (1 - q) + flap(uu, z, .002 + d * ed * max(.12, rnd)) * q); r2.append(at(a, z, .0) * (1 - q) + flap(uu, z, 0) * q)
+            fr.append(r1); bk.append(r2); w = one('calf_' + s); f = float(smooth(.03, 0, z - z0)) * .25; wt += [w * (1 - f) + one('foot_' + s) * f] * nu
         W = np.array(wt); it.grid(fr, PAD, W); it.grid(bk, STRAP, W, flip=True)
         rim = [(j, 0) for j in range(nv)] + [(nv - 1, i) for i in range(1, nu)] + [(j, nu - 1) for j in range(nv - 2, -1, -1)] + [(0, i) for i in range(nu - 2, 0, -1)]      # the bound edge
         it.tube([(fr[j][i] * .45 + bk[j][i] * .55) for j, i in rim], .0042, TRIM, np.array([W[j * nu + i] for j, i in rim] + [W[0]]), n=8, loop=True)

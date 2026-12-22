@@ -46,6 +46,8 @@ for n in ITEMS:
     for i, b in enumerate(NAMES):
         w = z['w'][:, i]; ids = np.nonzero(w > .004)[0]; g = ob.vertex_groups.new(name=b)
         for j in ids: g.add([int(j)], float(w[j]), 'REPLACE')
+    if n in ('Body', 'Trousers'):                            # what is well covered is never seen: left out, so it can't show through a fold
+        bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table(); gone = c[:, 3] <= 0; bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(gone[v.index] for v in f.verts)], context='FACES'); bm.to_mesh(me); bm.free()
     if n in SIZE: lighter(ob, SIZE[n])
     t = KDTree(len(z['v'])); [t.insert(p, i) for i, p in enumerate(z['v'])]; t.balance(); now = co(me); src = np.array([t.find(p)[1] for p in now])      # each remaining point's original neighbour
     if 'nor' in z.files and len(z['nor']): me.normals_split_custom_set_from_vertices([tuple(v) for v in z['nor'][src]])
