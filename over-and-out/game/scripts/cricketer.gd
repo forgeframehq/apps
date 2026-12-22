@@ -2,7 +2,7 @@ class_name Cricketer
 ## Puts a cricketer together from parts: one shared skeleton, a body, clothes, and each piece of gear as its own item. How a player looks is a
 ## short list of settings (a "look"), so a new player or a new team is a few numbers and colours, never a new model.
 
-const MODEL := "res://models/cricketer.glb"
+const MODEL := {"near": "res://models/cricketer.glb", "far": "res://models/cricketer_far.glb"}      # the same player with fewer triangles for everyone but the batter
 ## Palette numbers used by the gear, in the order the models use them.
 enum { MAIN, TRIM, PAD, STRAP, STEEL, DARK, GLOVE, PALM, SHOE, SOLE, ACCENT, GRIP, CAP }
 const ROUGH := [0.34, 0.45, 0.50, 0.62, 0.30, 0.75, 0.58, 0.80, 0.48, 0.70, 0.45, 0.85, 0.80]
@@ -12,7 +12,7 @@ const LOOK := {
 	"wear": ["Shoes"], "name": "", "number": 0, "word": "",
 	"shirt": Color.WHITE, "side": Color.WHITE, "trim": Color.BLACK, "trousers": Color.WHITE, "stripe": 1.0, "ink": Color.WHITE,
 	"gear": Color("16305c"), "gear_trim": Color("f6c945"), "pads": Color.WHITE, "gloves": Color("e9e8e2"), "shoe_mark": Color("16305c"), "cap": Color("16305c")}
-static var _scene: PackedScene
+static var _scenes := {}
 static var _shaders := {}
 
 static func shader(n: String) -> ShaderMaterial:
@@ -20,12 +20,13 @@ static func shader(n: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = _shaders[n]; return m
 
 ## Returns the dressed body; its skeleton is the shared one, so any movement made for one player works on all of them.
-static func build(settings: Dictionary) -> Node3D:
+static func build(settings: Dictionary, size := "near") -> Node3D:
 	var k := LOOK.duplicate(); k.merge(settings, true)
-	if _scene == null: _scene = load(MODEL)
-	var body: Node3D = _scene.instantiate(); var h: float = k["height"]; var side := -1.0 if k["left"] else 1.0
+	if not _scenes.has(size): _scenes[size] = load(MODEL[size])
+	var body: Node3D = _scenes[size].instantiate(); var h: float = k["height"]; var side := -1.0 if k["left"] else 1.0
 	body.scale = Vector3(side * h, h, h)
 	var show := ["Body", "Eyes", "Shirt", "Trousers"]; show.append_array(k["wear"])
+	if not ("BatGloves" in show or "KeeperGloves" in show): show.append("Hands")
 	if k["hair"] != "" and not ("Helmet" in show): show.append("Hair_" + (k["hair"] if not ("Cap" in show or "Hat" in show) else "crop"))
 	elif k["hair"] != "": show.append("Hair_crop")
 	if k.has("only"): show = k["only"]                         # an item by itself, for looking at
@@ -45,7 +46,7 @@ static func build(settings: Dictionary) -> Node3D:
 			if i >= 0: m.set_blend_shape_value(i, 1.0)
 		var mat := gear
 		match n:
-			"Body":
+			"Body", "Hands":
 				mat = shader("skin"); mat.set_shader_parameter("map", load("res://art/skin.png")); mat.set_shader_parameter("tone", TONES[k["tone"]]); mat.set_shader_parameter("hair", k["hair_colour"]); mat.set_shader_parameter("beard", k["beard"])
 			"Eyes": mat = shader("eyes"); m.visibility_range_end = 25.0; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			"Hair_crop", "Hair_top": mat = shader("hair"); mat.set_shader_parameter("hair", k["hair_colour"])
@@ -54,7 +55,18 @@ static func build(settings: Dictionary) -> Node3D:
 				for c in [["base", "shirt"], ["side", "side"], ["trim", "trim"], ["collar", "side"], ["ink", "ink"], ["outline", "side"]]: mat.set_shader_parameter(c[0], k[c[1]])
 			"Trousers": mat = shader("trousers"); mat.set_shader_parameter("base", k["trousers"]); mat.set_shader_parameter("trim", k["trim"]); mat.set_shader_parameter("stripes", k["stripe"])
 		for i in m.mesh.get_surface_count(): m.set_surface_override_material(i, mat)
+	if size == "near" and not k.has("only"): _light_shadow(body, settings)
 	return body
+
+## The near player's shadow is thrown by the far player's shapes, worn invisibly on the same bones: it looks the same for a tenth of the work.
+static func _light_shadow(body: Node3D, settings: Dictionary) -> void:
+	var sk: Skeleton3D = body.find_children("*", "Skeleton3D", true, false)[0]
+	for m: MeshInstance3D in sk.find_children("*", "MeshInstance3D", true, false): m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var far := build(settings, "far")
+	for m: MeshInstance3D in far.find_children("*", "MeshInstance3D", true, false):
+		if m.name != "Eyes":
+			m.owner = null; m.reparent(sk, false); m.name = "Shadow" + m.name; m.skeleton = NodePath(".."); m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	far.free()
 
 ## Name and number, set from ready-drawn letters into one small picture: the front in the left half, the back in the right. 512 pixels to 36 cm.
 static func lettering(who: String, number: int, word: String) -> ImageTexture:
@@ -62,7 +74,7 @@ static func lettering(who: String, number: int, word: String) -> ImageTexture:
 	if src.is_compressed(): src.decompress()
 	src.convert(Image.FORMAT_RGB8); var out := Image.create_empty(1024, 512, false, Image.FORMAT_RGB8)
 	_letters(out, src, who, "_", 768, 14, 6); _letters(out, src, str(number) if number > 0 else "", "", 768, 112, -6); _letters(out, src, word, "_", 256, 170, 6)
-	out.generate_mipmaps(); return ImageTexture.create_from_image(out)
+	out.convert(Image.FORMAT_RG8); out.generate_mipmaps(); return ImageTexture.create_from_image(out)
 static func _letters(out: Image, src: Image, text: String, kind: String, mid: int, y: int, gap: int) -> void:
 	var w := -gap
 	for c in text.to_upper(): w += (Letters.AT[c + kind][2] + gap) if Letters.AT.has(c + kind) else 30

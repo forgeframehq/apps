@@ -21,6 +21,11 @@ def finer(P, F, W, chans, soft=0, reach=8):
 def shell(P, F, pal=None):
     n = len(P); return n
 
+def calm(P, F, w, n):
+    """Softer creases where w is 1: under the name and number."""
+    e, d = adjacency(F, len(P))
+    for _ in range(n): P = P + (relax(P, e, d, 1, .5) - P) * w[:, None]
+    return P
 def collar(P, F, W, th):
     """A soft fold-down collar, open at the throat, grown from the neck edge."""
     loops = sorted(boundary(F), key=lambda l: -np.mean([P[i][2] for i in l])); l = loops[0]; p = P[l]; c = p.mean(0); a = np.arctan2(p[:, 0] - c[0], -(p[:, 1] - c[1])); o = np.argsort(a); a, p = a[o], p[o]; w = W[l][o]
@@ -35,7 +40,8 @@ def collar(P, F, W, th):
 
 def shirt():
     z, F = raw('shirt'); P, F, W, (u, bk, zz, fl, th) = finer(z['q'], F, z['w'], [z['u'], z['back'], z['z'], z['fields'], np.column_stack([np.sin(z['th']), np.cos(z['th'])])], 14)
-    front = th[:, 1] > 0; uv_f = np.column_stack([u[:, 0], zz[:, 0]]); uv_b = np.column_stack([bk[:, 0] + 2, zz[:, 0]]); n0 = len(P)
+    front = th[:, 1] > 0; bz = lambda x, a, b: np.clip((x - a) / (b - a), 0, 1)
+    P = calm(P, F, np.where(front, 0, bz(zz[:, 0], 1.00, 1.08) * bz(np.abs(bk[:, 0]), .21, .15)) + np.where(front, bz(zz[:, 0], 1.18, 1.23) * bz(np.abs(u[:, 0]), .16, .11), 0), 26); uv_f = np.column_stack([u[:, 0], zz[:, 0]]); uv_b = np.column_stack([bk[:, 0] + 2, zz[:, 0]]); n0 = len(P)
     kc = collar(P, F, W, th); l = sorted(boundary(F), key=lambda l: -np.mean([P[i][2] for i in l]))[0]; c = P[l].mean(0); P[l] += (c - P[l]) * (.10, .10, 0) - (0, 0, .012)      # the neck edge is tucked under the collar
     P, F, W, idx, _ = hemmed(P, F, W, np.arange(n0), np.arange(n0)); idx = idx.astype(int); uv_f, uv_b, fl, front, sth = uv_f[idx], uv_b[idx], fl[idx], th[idx, 1], th[idx, 0]
     # a face is drawn wholly from the front map or wholly from the back one; near the side seam the angle is worked out again on its own side
@@ -46,7 +52,14 @@ def shirt():
             a = ang[i]; x = a * .172 if fr else ((a - math.pi if a > 0 else a + math.pi) * .172 + 2); U.append((x, uv_f[i, 1])); U2.append(fl[i])
     cp, cf, cw = kc; n = len(P); F = list(F) + [tuple(n + i for i in f) for f in cf]; U += [(4.0, 0)] * (4 * len(cf)); U2 += [(.3, .3)] * (4 * len(cf)); P = np.vstack([P, cp]); W = np.vstack([W, cw]); save_out('Shirt', P, F, W, U, U2)
 def trousers():
-    z, F = raw('trousers'); P, F, W, (u, zz, fl) = finer(z['q'], F, z['w'], [z['u'], z['z'], z['fields']], 110, 14); n0 = len(P); P, F, W, idx, _ = hemmed(P, F, W, np.arange(n0), np.arange(n0)); idx = idx.astype(int); save_out('Trousers', P, F, W, np.column_stack([u[idx, 0], zz[idx, 0]]), fl[idx])
+    z, F = raw('trousers'); P, F, W, (u, zz, fl) = finer(z['q'], F, z['w'], [z['u'], z['z'], z['fields']], 110, 14); n0 = len(P)
+    for s in SIDES:                                          # the last hand's width hangs as a round, level cuff over the shoe
+        A = HEAD['foot_' + s]; m = (P[:, 0] > 0) == (s == 'l'); low = P[m, 2].min(); level = float(np.median(P[m, 2][P[m, 2] < low + .03])); k = np.clip((ANK + .085 - P[:, 2]) / .085, 0, 1) ** 1.2 * .88 * m
+        r = P[:, :2] - (A[:2] + (0, -.012)); L = np.linalg.norm(r, axis=1); P[:, :2] = A[:2] + (0, -.012) + r * (1 + k * (.070 / np.maximum(L, .01) - 1))[:, None]
+        for l in boundary(F):
+            if len(l) > 8 and np.mean([P[i, 2] for i in l]) < ANK + .1 and m[l[0]]: P[l, 2] = ANK - .040 + .20 * (P[l, 2] - np.mean(P[l, 2]))
+    e_, d_ = adjacency(F, n0); P = calm(P, F, np.clip((ANK + .06 - P[:, 2]) / .05, 0, 1) * (np.bincount([i for l in boundary(F) for i in l], minlength=n0) == 0), 12)
+    P, F, W, idx, _ = hemmed(P, F, W, np.arange(n0), np.arange(n0)); idx = idx.astype(int); save_out('Trousers', P, F, W, np.column_stack([u[idx, 0], zz[idx, 0]]), fl[idx])
 def save_out(name, P, F, W, uv, uv2):
     me = new_mesh('t', P, F); bm = bmesh.new(); bm.from_mesh(me.data); bm.normal_update(); v = sum((f.calc_center_median() - Vector((f.calc_center_median().x * .8, MID_Y, f.calc_center_median().z))).dot(f.normal) * f.calc_area() for f in bm.faces); print(name, 'outward', v > 0); bm.free(); bpy.data.objects.remove(me)
     if v < 0:

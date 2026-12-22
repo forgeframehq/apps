@@ -12,7 +12,12 @@ def build():
     keep[:BODY_N] = ((sh_head > .15) | (arm > .45) | ((V[:, 2] > HEAD['clavicle_l'][2] - .05) & (np.abs(V[:, 0]) < .16)))[:BODY_N]
     ids, F, U = part('body', keep)
     P, F2, U2, ch = subdivide(V[ids], F, U, [WM[ids]] + [MORPH[k][ids] for k in MORPH])
-    save('Body', P, F2, ch[0], U2, morphs=dict(zip(MORPH, ch[1:])))
+    # the hands are an item too, left off when gloves cover them; both keep the normals of the whole so the join does not show
+    t = new_mesh('t', P, F2); N = nor(t.data); bpy.data.objects.remove(t); inside = share(HANDS, ch[0]) > .90; hand = [all(inside[i] for i in f) for f in F2]; k0 = 0; at = []
+    for f in F2: at.append(range(k0, k0 + len(f))); k0 += len(f)
+    for name, want in (('Body', False), ('Hands', True)):
+        fs = [i for i, h in enumerate(hand) if h == want]; use = np.unique([v for i in fs for v in F2[i]]); m = np.full(len(P), -1); m[use] = np.arange(len(use))
+        save(name, P[use], [tuple(m[v] for v in F2[i]) for i in fs], ch[0][use], U2[[c for i in fs for c in at[i]]], morphs={k: a[use] for k, a in zip(MORPH, ch[1:])}, normals=N[use])
     # eyes: white, iris and pupil are drawn by angle from the line of sight, so they stay round and sharp
     vs, fs, uv, mo = [], [], [], {k: [] for k in MORPH}
     for s in SIDES:
@@ -26,7 +31,7 @@ def build():
     save('Eyes', vs, fs, rigid(len(vs), 'head'), uv, morphs={k: np.array(v) for k, v in mo.items()})
     hair(sh_head)
 
-def hairline(y): d = y - EYE_Y; line = np.where(d < .035, .066, .066 - (d - .035) * 1.75); return np.where(d > .078, np.minimum(line, -.010 - (d - .078) * .85), line)
+def hairline(y): return np.interp(y - EYE_Y, [-.02, .010, .028, .042, .056, .070, .082, .110, .150], [.064, .066, .063, .052, .034, .013, -.006, -.034, -.070])
 def hair(sh_head):
     """Two cuts, both grown out of the scalp: Hair_crop, short all over, and Hair_top, longer and textured on top with short sides."""
     ear = (np.abs(V[:, 0]) > .064) & (V[:, 2] < EYE_Z + .036) & (V[:, 1] - EYE_Y > .042) & (V[:, 1] - EYE_Y < .128)
@@ -34,7 +39,7 @@ def hair(sh_head):
     keep[:BODY_N] = ((sh_head > .7) & (up > -.016) & (V[:, 2] > EYE_Z - .105))[:BODY_N]
     ids, F, U = part('body', keep)
     P, F2, U2, ch = subdivide(V[ids], F, U, [WM[ids], up[ids]] + [MORPH[k][ids] for k in MORPH], level=2)
-    ob = new_mesh('h', P, F2); N = nor(ob.data); edge = np.clip((ch[1][:, 0] + .004) / .022, 0, 1); top = np.clip((P[:, 2] - EYE_Z - .055) / .05, 0, 1); from mathutils import noise
+    ob = new_mesh('h', P, F2); N = nor(ob.data); edge = np.clip((ch[1][:, 0] + .002) / .034, 0, 1) ** .8; top = np.clip((P[:, 2] - EYE_Z - .055) / .05, 0, 1); from mathutils import noise
     nz = lambda f, k=0: np.array([noise.noise(Vector(p * f) + Vector((k, k, k))) for p in P])
     clump = nz(170) * .6 + nz(330, 3) * .4; m = dict(zip(MORPH, ch[2:])); shade = lambda c: np.column_stack([np.clip(.72 + .75 * c, .25, 1), np.zeros(len(P)), edge, np.ones(len(P))])
     save('Hair_crop', P + N * (-.003 + .0095 * edge + .0045 * top * edge + .0016 * clump * edge)[:, None], F2, ch[0], U2, col=shade(clump), morphs=m)
@@ -62,7 +67,7 @@ def skin_map(path, size=1024):
     front = step(.05, .02, Y); lips = mask('lips'); headm = step(-.15, -.12, Z)
     mid = .0185 + .006 * step(.012, .034, X) - .010 * step(.036, .056, X)
     brow = .80 * step(.0052, .0016, np.abs(Z - mid) + n2 * .003 + n3 * .002) * step(.010, .016, X) * step(.060, .050, X) * step(.045, .02, Y)
-    scalp = step(.000, .012, Z - hairline(pos[..., 1]) + n3 * .004) * step(-.12, -.09, Z) * (1 - ((X > .064) & (Z < .036) & (Y > .042) & (Y < .128)))
+    scalp = step(-.011, .010, Z - hairline(pos[..., 1]) + n3 * .003) * step(-.12, -.09, Z) * (1 - ((X > .064) & (Z < .036) & (Y > .042) & (Y < .128)))
     beard = step(-.038, -.060, Z + .25 * np.maximum(0, .05 - X)) * step(.088, .062, Y) * step(-.128, -.105, Z); tache = step(.011, .005, np.abs(Z + .052)) * step(.032, .022, X) * front
     beard = np.clip(np.maximum(beard, tache), 0, 1) * (1 - lips) * (.75 + .5 * n3 + .25 * n2)
     cheek = np.exp(-((X - .042) ** 2 + (Z + .035) ** 2) / .0005) * front; nose = np.exp(-(X ** 2 / .0002 + (Z + .034) ** 2 / .0002)) * front

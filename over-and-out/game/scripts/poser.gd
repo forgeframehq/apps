@@ -122,6 +122,18 @@ static func _frame(d: Vector3, n: Vector3) -> Basis:
 	n = (n - d * n.dot(d)).normalized()
 	return Basis(d, n, d.cross(n))
 
+## How a hand sits on the handle. The top hand's back faces mid-off, the bottom hand's palm faces the ball, and the handle lies
+## across each palm at a slant, from the first finger to the heel of the hand, which is what lets the wrists hang naturally.
+const HANDS_APART := 0.108
+const PALM_DEEP := 0.036          # from the bones of the hand to the middle of the handle: flesh, glove and half a handle
+const SLANT := 0.50
+const ROLL := {"l": 0.0, "r": 0.52}
+func _palm(s: String) -> float: return _r("middle_01_" + s).distance_to(_r("hand_" + s)) - 0.012
+static func grip_basis(s: String, toe: Vector3, face: Vector3, off: Vector3) -> Basis:
+	var r: float = ROLL[s]; var fingers := face * cos(r) - off * sin(r); var palm := (off * cos(r) + face * sin(r)) * (-1.0 if s == "l" else 1.0)
+	var d := fingers * cos(SLANT) + toe * sin(SLANT)
+	return Basis(toe * cos(SLANT) - fingers * sin(SLANT), palm, d)
+
 func _place(n: String, d: Basis) -> void:
 	var p: String = parent[n]
 	turn[n] = d
@@ -177,19 +189,17 @@ func solve(v: PackedFloat32Array) -> void:
 		var face := get3(v, "face"); face = (face - toe * face.dot(toe)).normalized()
 		var g := get3(v, "grip")
 		bat_xf = Transform3D(Basis((-toe).cross(face), -toe, face), g)
-		for s in SIDES:
-			var hold := g + toe * (0.0 if s == "l" else 0.115)
-			var sh: Vector3 = at["spine_03"] + turn["spine_03"] * (_r("upperarm_" + s) - _r("spine_03"))
-			var w := sh + Vector3(0, -0.22, 0) - hold
-			w = (w - toe * w.dot(toe)).normalized()
-			var n: Vector3 = (-w).cross(toe) * palm_sign[s]
-			grip_turn[s] = Basis(toe, n, -w) * hand_rest[s].transposed()
-			wrist[s] = hold + w * 0.082 - n * 0.030
+		var off := toe.cross(face)                              # towards the outside edge
+		for s in SIDES:                                      # orthodox grip, fixed to the bat: the V of each thumb and finger runs down the back of it
+			var h := grip_basis(s, toe, face, off)
+			grip_turn[s] = h * hand_rest[s].transposed()
+			wrist[s] = g + toe * (0.0 if s == "l" else HANDS_APART) - h.z * _palm(s) - h.y * PALM_DEEP
 	for s in SIDES:                                         # arms
 		_place("clavicle_" + s, turn["spine_03"])
 		_place("upperarm_" + s, turn["spine_03"])
 		var target: Vector3 = wrist[s]
 		var pole: Vector3 = pole_l if s == "l" else pole_r
+		if uses_bat and s == "r": pole = pole.lerp(turn["spine_03"] * Vector3(-0.45, -0.95, 0.10), smoothstep(40.0, 70.0, v[ch]))      # once the chest has come round, the elbow hangs from it
 		var ang := v[o["arm"]]; var take := v[o["arm"] + 1]
 		if s == "r" and take > 0.0:
 			var a := deg_to_rad(ang)
@@ -235,6 +245,35 @@ func snapshot() -> Dictionary:
 	for n in main: d[n] = sk.get_bone_pose_rotation(id[n])
 	d["hip"] = sk.get_bone_pose_position(id["pelvis"])
 	return d
+
+## Wraps the fingers and thumb of one hand round the bat handle: every joint is laid on a circle about the handle, one bone after another.
+func hold_handle(s: String) -> void:
+	_curl[s] = 1.0
+	var h: Basis = hand_rest[s]; var at0 := _r("hand_" + s); var inv := h.transposed()
+	var axis := Vector3(cos(SLANT), 0, sin(SLANT)); var away := Vector3(-sin(SLANT), 0, cos(SLANT)); var mid := Vector3(0, PALM_DEEP, _palm(s))
+	for f in ["index", "middle", "ring", "pinky", "thumb"]:
+		var way := -1.0 if f == "thumb" else 1.0; var ring := 0.0315 if f == "thumb" else 0.0300
+		var p3: Vector3 = inv * (_r("%s_01_%s" % [f, s]) - at0); var held := Basis.IDENTITY
+		for k in 3:
+			var n: String = "%s_0%d_%s" % [f, k + 1, s]; var next := _r("%s_0%d_%s" % [f, k + 2, s]) if k < 2 else _r(n) + (_r(n) - _r("%s_0%d_%s" % [f, k, s])) * 0.85
+			var bone: Vector3 = inv * (next - _r(n)); var l := bone.length(); var rel := p3 - mid
+			var p := Vector2(rel.dot(away) * way, rel.y)          # seen along the handle; wrapping goes from the palm (y below), out along x, to y above
+			var go := _wrap(p, l * (0.93 if f == "thumb" else 1.0), ring) - p
+			var along := axis * (l * 0.36 if f == "thumb" else 0.0)
+			if f == "thumb" and k == 0: go = Vector2(0.35, 0.75) * l; along = axis * l * 0.62      # the ball of the thumb only leans over
+			var want := (away * go.x * way + Vector3(0, go.y, 0) + along).normalized()
+			var d := Basis(Quaternion((h * bone).normalized(), (h * want).normalized()))
+			var loc: Basis = (held * rest[parent[n]].basis).transposed() * (d * rest[n].basis)
+			sk.set_bone_pose_rotation(id[n], loc.get_rotation_quaternion()); held = d; p3 += want * l
+
+## From p, the point one bone length on that lies on the ring, on the side the wrap is going; if the ring is out of reach, straight along its edge.
+static func _wrap(p: Vector2, l: float, r: float) -> Vector2:
+	var D := p.length()
+	if D < r + l and D > absf(r - l) and D > 0.001:
+		var a := (r * r - l * l + D * D) / (2.0 * D); var b := sqrt(maxf(0.0, r * r - a * a)); var u := p / D; var v := Vector2(-u.y, u.x)
+		return u * a + v * b
+	if D >= r + l: var u := -p / D; var t := asin(clampf(r / D, 0.0, 1.0)); return p + u.rotated(-t) * l
+	return p + Vector2(-p.y, p.x).normalized() * l
 
 ## Closes the fingers: 0 open, 1 fist.
 func curl(s: String, amount: float) -> void:

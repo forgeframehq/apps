@@ -3,7 +3,6 @@ extends Node3D
 ## One cricketer: model, kit, gear and movement.
 
 enum Role { BATTER, BOWLER, KEEPER, FIELDER, UMPIRE }
-static var _scene: PackedScene
 static var _mats := {}
 
 var role: Role
@@ -29,6 +28,9 @@ var legs := 0                 # runs still to complete
 var wait := 0.0
 var _bat_hold := Transform3D()
 var _step := 0.0
+var taps := false             # this batter's stance: taps the bat by the back foot, or holds it up
+var _now := PackedFloat32Array()
+var _start := PackedFloat32Array()      # the last pose as numbers, to blend from with both hands still on the bat
 
 static func tex(path: String) -> Texture2D: return load("res://art/" + path)
 
@@ -39,31 +41,44 @@ static func plain(name: String, c: Color, rough := 0.7, metal := 0.0) -> Standar
 		_mats[name] = m
 	return _mats[name]
 
-## The teams are made up. colours: shirt, trim, bat grip; edge: small strengths used by the computer and the bowling.
+## The teams and everyone in them are made up. c: shirt, trim; gear: helmet and cap, their trim; bat, bowl: small strengths used by the computer and the bowling.
 const TEAM := {
-	"herons": {"name": "HERONS", "town": "Saltmarsh", "c": [Color("1660b8"), Color("ffd23c")], "gear": [Color("16305c"), Color("f6c945")], "pad": Color("1b2f5a"), "bat": 0.02, "bowl": 0.0, "line": "Steady hands, strong off the front foot"},
-	"kites": {"name": "KITES", "town": "Redcliff", "c": [Color("b01e2c"), Color("ffe9c8")], "gear": [Color("4d1020"), Color("f2d6a4")], "pad": Color("4a1422"), "bat": 0.0, "bowl": 0.02, "line": "Quick bowlers who hit the deck hard"},
-	"otters": {"name": "OTTERS", "town": "Greenwater", "c": [Color("0f7a4c"), Color("f4f7ee")], "gear": [Color("0c4a34"), Color("f0f4e2")], "pad": Color("e8e8e0"), "bat": 0.01, "bowl": 0.01, "line": "Sharp in the field, hard to shift"},
-	"embers": {"name": "EMBERS", "town": "Ashfield", "c": [Color("33343d"), Color("ff8a2a")], "gear": [Color("23242c"), Color("f07a20")], "pad": Color("2a2b34"), "bat": 0.03, "bowl": -0.01, "line": "Swing at everything, ask questions later"},
+	"herons": {"name": "HERONS", "town": "Saltmarsh", "c": [Color("1453a6"), Color("ffd23c")], "side": Color("0f3f86"), "gear": [Color("16305c"), Color("f6c945")], "pad": Color("1d3870"), "bat": 0.02, "bowl": 0.0, "line": "Steady hands, strong off the front foot"},
+	"kites": {"name": "KITES", "town": "Redcliff", "c": [Color("861422"), Color("ffe9c8")], "side": Color("540b18"), "gear": [Color("4d1020"), Color("f2d6a4")], "pad": Color("f0ece2"), "bat": 0.0, "bowl": 0.02, "line": "Quick bowlers who hit the deck hard"},
+	"otters": {"name": "OTTERS", "town": "Greenwater", "c": [Color("0f7a4c"), Color("f4f7ee")], "side": Color("0a4a30"), "gear": [Color("0c4a34"), Color("f0f4e2")], "pad": Color("e8e8e0"), "bat": 0.01, "bowl": 0.01, "line": "Sharp in the field, hard to shift"},
+	"embers": {"name": "EMBERS", "town": "Ashfield", "c": [Color("33343d"), Color("ff8a2a")], "side": Color("ff8a2a"), "gear": [Color("23242c"), Color("f07a20")], "pad": Color("2a2b34"), "bat": 0.03, "bowl": -0.01, "line": "Swing at everything, ask questions later"},
 }
-static func make(r: Role, kit: String, tone: int) -> Player:
-	if _scene == null: _scene = load("res://models/squad.glb")
+## Eleven names a side, batters first. The number on the back follows from the place in the list.
+const SQUAD := {
+	"herons": ["ADEBO", "QUILLON", "MARROW", "TAVISH", "OKELO", "FENNICK", "BRISCO", "DUNMERE", "SARKO", "WREN", "PELLO"],
+	"kites": ["TALLIS", "ORRIN", "VANE", "CASTELL", "NAKOA", "RUSKIN", "IMBERT", "STRAND", "JURADO", "KEELING", "OSEI"],
+	"otters": ["LINDQVIST", "BARROW", "MOTTE", "CALLOW", "ZUBERI", "HARKER", "SOLANO", "TWEED", "ANSAH", "PIKE", "RILEN"],
+	"embers": ["MARLOWE", "KESTON", "DRAY", "ABARA", "FALLOW", "GRIMSBY", "NOVAK", "LOMU", "PARRISH", "TENNEY", "YARROW"]}
+const NUMBERS := {"herons": [63, 24, 81, 9, 47, 56, 12, 38, 90, 71, 29], "kites": [52, 16, 77, 31, 85, 4, 60, 43, 98, 22, 69], "otters": [71, 35, 8, 92, 54, 26, 61, 13, 87, 40, 79], "embers": [84, 19, 65, 37, 2, 73, 58, 91, 28, 46, 14]}
+## Eleven builds and faces, shared out differently in each team: skin tone, face, build (+ heavy, - lean), height, hair, beard, hair colour, and whether they tap the bat while they wait (or hold it up).
+const FOLK := [[3, "", 0.10, 1.0, "crop", 0.5, "15100d", true], [1, "long", -0.25, 1.0, "top", 0.15, "3a2414", false], [4, "broad", 0.55, 1.03, "crop", 0.7, "0e0b0a", true], [2, "round", 0.0, 0.96, "top", 0.05, "14100e", false], [0, "long", 0.30, 1.04, "crop", 0.6, "6a3c1c", true],
+	[5, "broad", -0.45, 1.02, "crop", 0.2, "0c0a09", false], [2, "", 0.70, 0.98, "crop", 0.9, "1a120e", true], [1, "round", -0.60, 0.97, "crop", 0.0, "2a1a10", false], [3, "long", 0.25, 1.05, "top", 0.35, "120e0c", true], [0, "", 0.0, 0.99, "top", 0.25, "8a5a2c", false], [4, "", -0.20, 1.0, "top", 0.4, "0e0b0a", true]]
+
+## This player's settings: who (0 to 10) picks the person, kit the colours.
+static func look(r: Role, kit: String, who: int) -> Dictionary:
+	if r == Role.UMPIRE:
+		return {"wear": ["Shoes", "Hat"], "tone": 1, "face": "long", "heavy": 0.35, "beard": 0.15, "hair_colour": Color("77726c"), "shirt": Color("24262c"), "side": Color("181a1f"), "trim": Color("9aa0a8"), "trousers": Color("1b1d22"), "stripe": 0.0, "cap": Color("e9e4d6"), "gear_trim": Color("24262c"), "shoe_mark": Color("24262c")}
+	who = posmod(who, 11); var t: Dictionary = TEAM[kit]; var f: Array = FOLK[(who + TEAM.keys().find(kit) * 4) % 11] if r != Role.BATTER or who > 0 else FOLK[[0, 1, 9, 2][TEAM.keys().find(kit)]]
+	var gear: Array = {Role.BATTER: ["Helmet", "Pads", "BatGloves"], Role.KEEPER: ["Cap", "Pads", "KeeperGloves"], Role.BOWLER: [], Role.FIELDER: ["Cap"] if who % 3 != 1 else []}[r]
+	return {"wear": ["Shoes"] + gear, "tone": f[0], "face": f[1], "heavy": maxf(0.0, f[2]), "lean": maxf(0.0, -f[2]), "height": f[3] if r != Role.BATTER and r != Role.BOWLER else 1.0, "hair": f[4], "beard": f[5], "hair_colour": Color(f[6] as String),
+		"name": SQUAD[kit][who], "number": NUMBERS[kit][who], "word": t["name"], "shirt": t["c"][0], "side": t["side"], "trim": t["c"][1], "trousers": t["c"][0], "ink": Color("f6f7f4") if t["c"][0].get_luminance() < 0.5 else Color("16181c"),
+		"gear": t["gear"][0], "gear_trim": t["gear"][1], "pads": t["pad"], "cap": t["gear"][0], "shoe_mark": t["c"][0]}
+
+static func make(r: Role, kit: String, who: int, near := false) -> Player:
 	var p := Player.new(); p.role = r
-	var body: Node3D = _scene.instantiate(); p.add_child(body)
+	var body := Cricketer.build(look(r, kit, who), "near" if near else "far"); p.add_child(body)
 	p.sk = body.find_children("*", "Skeleton3D", true, false)[0]
 	p.clips = body.find_children("*", "AnimationPlayer", true, false)[0]
 	for a in p.clips.get_animation_list(): p.clips.get_animation(a).loop_mode = Animation.LOOP_LINEAR
-	var model: String = {Role.BATTER: "Batter", Role.BOWLER: "Bowler", Role.KEEPER: "Keeper", Role.UMPIRE: "Umpire"}.get(r, "Fielder" if tone % 2 == 0 else "Bowler")
 	for m: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
-		if m.name == model:
-			m.set_surface_override_material(0, skin(model, kit)); m.lod_bias = 0.6 if r == Role.FIELDER else 1.0
-		elif m.name == "BatGloves" and r == Role.BATTER:
-			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			for i in m.mesh.get_surface_count():
-				var n := m.mesh.surface_get_material(i).resource_name
-				var mat := plain(kit + "_cuff", TEAM[kit]["pad"], 0.6) if n == "KitMain" else (plain("glove", Color(0.80, 0.80, 0.78), 0.75) if n == "Pad" else plain("palm", Color(0.62, 0.60, 0.55), 0.85))
-				mat.vertex_color_use_as_albedo = true; m.set_surface_override_material(i, mat)
-		else: m.free()
+		if r == Role.FIELDER or r == Role.KEEPER or r == Role.UMPIRE:      # far away: simpler shapes sooner, and only the big ones throw a shadow
+			m.lod_bias = 0.6
+			if not (m.name in ["Shirt", "Trousers", "Body"]): m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.poser = Poser.new(p.sk)
 	if r == Role.BATTER:
 		p.poser.uses_bat = true
@@ -71,22 +86,20 @@ static func make(r: Role, kit: String, tone: int) -> Player:
 		for m: MeshInstance3D in p.bat.find_children("*", "MeshInstance3D", true, false):
 			var w := StandardMaterial3D.new(); w.albedo_texture = tex("willow.png"); w.roughness = 0.5
 			m.set_surface_override_material(0, w); m.set_surface_override_material(1, plain(kit + "_grip", TEAM[kit]["gear"][1], 0.8))
-		for s in Poser.SIDES: p.poser.curl(s, 1.0)
+	for s in Poser.SIDES:
+		if r == Role.BATTER: p.poser.hold_handle(s)
+		else: p.poser.curl(s, 0.3 if r != Role.KEEPER else 0.12)
+	p.taps = r == Role.BATTER and FOLK[posmod(who, 11)][7]
 	p.roams = r == Role.FIELDER or r == Role.KEEPER
 	return p
 
-static func skin(model: String, kit: String) -> StandardMaterial3D:
-	var key := model + kit
-	if not _mats.has(key):
-		var m := StandardMaterial3D.new(); var f := "sq_" + model.to_lower()
-		m.albedo_texture = tex(f + ("_%s.jpg" % kit if TEAM.has(kit) else ".jpg")); m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		m.roughness = 0.78; m.metallic_specular = 0.32; m.rim_enabled = true; m.rim = 0.16; m.rim_tint = 0.6
-		if ResourceLoader.exists("res://art/" + f + "_n.jpg"): m.normal_enabled = true; m.normal_texture = tex(f + "_n.jpg"); m.normal_scale = 0.9
-		_mats[key] = m
-	return _mats[key]
+func wait_for_ball(blend := 0.0) -> void: perform(Moves.stance_tap if taps else Moves.stance, 0.0, 1.0, blend)
+func lift_bat() -> void: perform(Moves.backlift_tap if taps else Moves.backlift, 0.0, 1.0, 0.12)
 
 ## Starts a hand-made movement; at is where in it to begin.
 func perform(ks: Array, at := 0.0, rate := 1.0, blend := 0.2) -> void:
+	if clip != "" or not poser.uses_bat: _start = PackedFloat32Array()
+	else: _start = _now
 	_from = poser.snapshot(); _mix = 0.0 if blend > 0.0 else 1.0; _mix_time = maxf(blend, 0.001)
 	clips.stop(true); clip = ""
 	keyset = ks; key_t = at; key_rate = rate
@@ -110,8 +123,14 @@ func _process(dt: float) -> void:
 		if shuffle > 0.01:                                   # lift the feet in turn while moving in the crease
 			v = v.duplicate(); _step += dt * 15.0
 			Poser.add(v, "lf", 1, maxf(0.0, sin(_step)) * 0.07 * shuffle); Poser.add(v, "rf", 1, maxf(0.0, -sin(_step)) * 0.07 * shuffle)
-		poser.solve(v)
-		poser.apply(smoothstep(0.0, 1.0, _mix), _from)
+		if poser.uses_bat and _start.size() > 0:
+			var k := smoothstep(0.0, 1.0, _mix)
+			if k < 1.0:
+				v = v.duplicate()
+				for i in v.size(): v[i] = lerpf(_start[i], v[i], k)
+			poser.solve(v); poser.apply()
+		else: poser.solve(v); poser.apply(smoothstep(0.0, 1.0, _mix), _from)
+		_now = v
 		if bat:
 			bat.transform = poser.bat_xf
 			_bat_hold = Transform3D(poser.turn["hand_r"] * poser.rest["hand_r"].basis, poser.at["hand_r"]).affine_inverse() * poser.bat_xf

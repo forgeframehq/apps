@@ -81,12 +81,12 @@ func _people(bat: String, bowl: String) -> void:
 	for p in [striker, partner, bowler] + fielders.values():
 		if p: p.free()
 	fielders.clear(); in_hand = null
-	striker = Player.make(Player.Role.BATTER, bat, 0); partner = Player.make(Player.Role.BATTER, bat, 1)
-	bowler = Player.make(Player.Role.BOWLER, bowl, 1)
+	striker = Player.make(Player.Role.BATTER, bat, 0, true); partner = Player.make(Player.Role.BATTER, bat, 1)
+	bowler = Player.make(Player.Role.BOWLER, bowl, 10)
 	for p in [striker, partner, bowler]: add_child(p)
 	var i := 0
 	for n in Rules.FIELDS[field_name]:
-		var p := Player.make(Player.Role.KEEPER if n == "keeper" else Player.Role.FIELDER, bowl, [0, 2, 1, 3, 0, 1, 3, 2, 0, 3][i]); add_child(p)
+		var p := Player.make(Player.Role.KEEPER if n == "keeper" else Player.Role.FIELDER, bowl, i); add_child(p)
 		p.scale = Vector3.ONE * (0.97 + 0.012 * (i % 5)); fielders[n] = p; i += 1
 	set_field(field_name, true)
 
@@ -159,7 +159,7 @@ func _innings(need: int) -> void:
 
 func _reset_field() -> void:
 	ground.reset_wickets(); in_hand = null; throw_t = -1.0; cut = ""; settled = false
-	striker.roams = false; striker.position = GUARD; striker.rotation.y = -PI / 2; striker.perform(Moves.stance, 0, 1, 0.0)
+	striker.roams = false; striker.position = GUARD; striker.rotation.y = -PI / 2; striker.wait_for_ball()
 	partner.roams = false; partner.position = Vector3(-2.35, 0, 9.55); partner.rotation.y = PI - 0.20; partner.perform(Moves.partner_wait, 0, 1, 0.0)
 	umpire.perform(Moves.umpire_still, 0, 1, 0.3)
 	bowler.roams = false; bowler.rotation.y = PI; run_d = 15.5; run_v = 0.0; bowler.position = RELEASE_ROOT + Vector3(0, 0, run_d); bowler.run_clip("Idle", 1.0, 0.0)
@@ -274,7 +274,7 @@ func _run_up(dt: float) -> void:
 		_foot += run_v * dt
 		if _foot > 1.55: _foot = 0.0; sfx.hit("pad", -21.0, randf_range(0.62, 0.72))
 		return
-	if bowler.key_t > Moves.REL - 0.40 and not lifted: lifted = true; striker.perform(Moves.backlift, 0.0, 1.0, 0.12)
+	if bowler.key_t > Moves.REL - 0.40 and not lifted: lifted = true; striker.lift_bat()
 	if user_bats and bowler.key_t > Moves.REL - 0.34 and not ring.visible:
 		Engine.time_scale = PACE[opts["pace"]][0]
 		var b: Vector3 = path["pts"][path["bounce_i"]]; ring.visible = true; ring.position = Vector3(b.x, 0.03, b.z)

@@ -162,13 +162,13 @@ def trim(W, n=4):
 
 def rigid(n, bone): W = np.zeros((n, len(NAMES))); W[:, IDX[bone]] = 1; return W
 
-def save(name, verts, faces, W, uv=None, uv2=None, col=None, morphs=None):
+def save(name, verts, faces, W, uv=None, uv2=None, col=None, morphs=None, normals=None):
     """One finished item, kept as plain arrays. uv/uv2 are per corner (or per vertex); col per vertex: (shade, palette/15, spare, spare)."""
     faces = [tuple(int(i) for i in f) for f in faces]; lo = np.array([i for f in faces for i in f])
     per = lambda a: None if a is None else (np.asarray(a)[lo] if len(a) == len(verts) else np.asarray(a))
     col = np.ones((len(verts), 4)) if col is None else np.asarray(col)
     np.savez(f'{WORK}/{name}.npz', v=np.asarray(verts), n=np.array([len(f) for f in faces]), f=lo, w=trim(W), uv=per(uv) if uv is not None else np.zeros((len(lo), 2)),
-             uv2=per(uv2) if uv2 is not None else np.zeros((len(lo), 2)), col=col, **{'m_' + k: v for k, v in (morphs or {}).items() if np.abs(v).max() > 1e-4})
+             uv2=per(uv2) if uv2 is not None else np.zeros((len(lo), 2)), col=col, nor=np.zeros((0, 3)) if normals is None else normals, **{'m_' + k: v for k, v in (morphs or {}).items() if np.abs(v).max() > 1e-4})
     print(f'{name}: {len(verts)} points, {sum(len(f) - 2 for f in faces)} triangles')
 def load(name):
     z = np.load(f'{WORK}/{name}.npz'); f = np.split(z['f'], np.cumsum(z['n'])[:-1]); return z, [tuple(int(i) for i in q) for q in f]

@@ -5,6 +5,8 @@ extends RefCounted
 const SWEET := 0.60        # top hand to the middle of the bat
 
 static var stance: Array
+static var stance_tap: Array
+static var backlift_tap: Array
 static var backlift: Array
 static var bowl: Array
 static var keeper_ready: Array
@@ -28,15 +30,21 @@ const LIFT := {
 	"lf": [0.30, 0, 0.02, 24, 0], "rf": [-0.30, 0, 0.0, 2, 0], "hip": [-0.03, -0.17, -0.02], "hipr": [6, 14, 2], "chest": [0, 32, 4], "head": [76, 16, 0],
 	"grip": [-0.25, 1.02, 0.27], "toe": [-0.50, 0.84, 0.10], "face": [0.3, 0.1, 0.9]}
 
-const READY := {                                             # bat off the ground, hands by the back hip, knees soft
-	"lf": [0.27, 0, 0.03, 30, 0], "rf": [-0.25, 0, 0.0, 0, 0], "hip": [0.0, -0.165, -0.05], "hipr": [16, 18, 0], "chest": [27, 40, 2], "head": [76, 12, 0],
-	"grip": [-0.05, 0.90, 0.36], "toe": [-0.16, 0.28, 0.94], "face": [0.5, 0.80, -0.20]}
+## The two stances. READY: bat already up, hands by the back hip, blade towards the slips. TAP: bat by the back foot, hands by the front thigh.
+const READY := {
+	"lf": [0.27, 0, 0.03, 30, 0], "rf": [-0.25, 0, 0.0, 0, 0], "hip": [0.0, -0.165, -0.05], "hipr": [16, 18, 0], "chest": [22, 38, 2], "head": [76, 12, 0],
+	"grip": [-0.08, 0.96, 0.33], "toe": [-0.58, 0.62, 0.52], "face": [0.55, 0.05, 0.83]}
+const TAP := {
+	"lf": [0.24, 0, 0.03, 30, 0], "rf": [-0.24, 0, 0.0, 0, 0], "hip": [0.0, -0.13, -0.06], "hipr": [16, 20, 0], "chest": [24, 42, 2], "head": [76, 14, 0],
+	"grip": [0.02, 0.80, 0.36], "toe": [-0.24, -0.97, 0.02], "face": [0.95, -0.23, 0.10]}
 
 static func setup() -> void:
 	if stance.size() > 0: return
-	var ease := READY.duplicate(true); ease["hip"] = [0.0, -0.185, -0.05]; ease["grip"] = [-0.05, 0.88, 0.37]; ease["toe"] = [-0.18, 0.36, 0.91]
+	var ease := READY.duplicate(true); ease["hip"] = [0.0, -0.185, -0.05]; ease["grip"] = [-0.09, 0.94, 0.33]; ease["toe"] = [-0.60, 0.58, 0.54]
 	stance = Poser.keys([[0.0, READY], [0.7, ease], [1.4, READY]])
-	backlift = Poser.keys([[0.0, READY], [0.42, LIFT], [0.8, LIFT]])
+	var up := TAP.duplicate(true); up["grip"] = [0.00, 0.84, 0.35]; up["toe"] = [-0.36, -0.93, 0.03]; up["hip"] = [0.0, -0.12, -0.06]
+	stance_tap = Poser.keys([[0.0, TAP], [0.30, TAP], [0.44, up], [0.56, TAP], [0.74, up], [0.86, TAP], [1.9, TAP]])
+	backlift = Poser.keys([[0.0, READY], [0.42, LIFT], [0.8, LIFT]]); backlift_tap = Poser.keys([[0.0, TAP], [0.42, LIFT], [0.8, LIFT]])
 	# Right-arm fast. Time 0 is the start of the leap, REL is the release; z = 0 is where the front foot lands.
 	bowl = Poser.keys([
 		[0.00, {"hip": [0, -0.05, -3.05], "hipr": [0, 8, 0], "chest": [12, 12, 0], "head": [0, 5, 0], "lf": [0.09, 0.02, -2.75, 0, 0], "rf": [-0.09, 0.35, -3.45, 0, 60], "lh": [0.22, 1.10, -2.72], "rh": [-0.32, 0.98, -3.22], "arm": [0, 0]}],
@@ -113,7 +121,7 @@ static func shot(kind: String, b: Vector3, tc: float, turn_deg: float, loft: boo
 			else:
 				var f := Vector3(dir.x, 0, dir.z).normalized()
 				thru = {"hip": [fx * 0.62, -0.13, fz * 0.6], "chest": [52 - turn_deg * 0.3, 16 - up * 60, -8], "head": [64 - turn_deg * 0.4, 16, 0], "rf": [-0.16, 0.0, 0.02, 24, 64], "grip": arr(g + f * 0.30 + Vector3(0, 0.26, 0)), "toe": arr((f * 0.80 + Vector3(0, -0.45, 0)).normalized()), "face": arr((f * 0.4 + Vector3(0, 0.8, 0)).normalized())}
-				fin = {"hip": [fx * 0.66, -0.07, fz * 0.6], "chest": [66 - turn_deg * 0.35, 0 - up * 70, -4], "head": [70 - turn_deg * 0.6, 2, 0], "grip": [0.46 + f.x * 0.12, 1.62, 0.16 + f.z * 0.2], "toe": [-0.35, 0.55, -0.72] if loft else [0.25, 0.92, -0.25], "face": [-0.6, 0.3, -0.5]}
+				fin = {"hip": [fx * 0.66, -0.07, fz * 0.6], "chest": [66 - turn_deg * 0.35, 0 - up * 70, -4], "head": [70 - turn_deg * 0.6, 2, 0], "grip": [fx * 0.66 + 0.40 + (0.0 if loft else 0.04), 1.56 if loft else 1.50, 0.06 + f.z * 0.2], "toe": [-0.35, 0.55, -0.72] if loft else [0.25, 0.92, -0.25], "face": [-0.6, 0.3, -0.5]}
 		"cut", "late cut":
 			var toe := Vector3(0.18, clampf((b.y - 1.05) * 0.9, -0.55, 0.1), 0.88).normalized()
 			var g := b - toe * SWEET
@@ -135,7 +143,7 @@ static func shot(kind: String, b: Vector3, tc: float, turn_deg: float, loft: boo
 			k = {"lf": [0.42, 0, -0.02, 48, 0], "rf": [-0.22, 0, 0.0, 4, 25], "hip": [0.20, -0.14, 0.0], "hipr": [34, 12, -4], "chest": [38, 28, -8], "head": [72, 32, 0], "grip": arr(g), "toe": arr(toe), "face": [0.9, -0.05, 0.3]}
 			mid = {"lf": [0.36, 0.05, -0.02, 40, 0], "hip": [0.12, -0.12, 0.0], "chest": [18, 28, -2], "head": [74, 26, 0], "grip": [g.x - 0.18, g.y + 0.08, g.z - 0.06], "toe": [-0.82, -0.45, 0.10], "face": [0.5, -0.6, 0.5]}
 			thru = {"hipr": [48, 8, -4], "chest": [62, 18, -4], "head": [92, 18, 0], "grip": [0.42, 1.02, 0.14], "toe": [0.70, -0.30, -0.50], "face": [-0.2, 0.5, -0.85]}
-			fin = {"chest": [80, 8, 0], "head": [104, 6, 0], "grip": [0.36, 1.34, 0.02], "toe": [0.30, 0.62, -0.70], "face": [-0.7, 0.3, -0.3]}
+			fin = {"chest": [80, 8, 0], "head": [104, 6, 0], "grip": [0.60, 1.34, -0.04], "toe": [0.10, 0.70, -0.70], "face": [-0.7, 0.3, -0.3]}
 	if soft: return Poser.keys([[-0.42, STAND], [0.0, LIFT], [tc * 0.55, mid], [tc, k], [tc + 0.16, thru], [tc + 1.0, thru], [tc + 1.8, STAND]])      # checked, no big finish
 	return Poser.keys([[-0.42, STAND], [0.0, LIFT], [tc * 0.55, mid], [tc, k], [tc + 0.11, thru], [tc + 0.32, fin], [tc + 1.1, fin], [tc + 1.9, STAND]])
 

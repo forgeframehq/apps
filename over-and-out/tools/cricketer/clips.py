@@ -37,6 +37,7 @@ def build_clips(arm, UAL):
             for n in main:
                 pb = src.pose.bones[ref[n].name]
                 turn = mw @ pb.matrix.to_3x3() @ ref[n].matrix_local.to_3x3().inverted() @ mw.inverted()
+                if n in ('neck_01', 'head'): turn = turn.to_quaternion().slerp(Quaternion(), .85 if n == 'head' else .45).to_matrix()      # runners here watch the ball, not the ground
                 G[n] = (turn @ align[n]).normalized() @ mine[n].matrix_local.to_3x3()
             for n in main:
                 p = mine[n].parent
