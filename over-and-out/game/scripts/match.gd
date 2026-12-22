@@ -591,11 +591,11 @@ func _front_view() -> Array:
 var _slow := 0.0; var _frames := 0; var _grade := 0
 func _set_grade(g: int) -> void:
 	_grade = g; var tall := float(DisplayServer.window_get_size().y)
-	get_viewport().scaling_3d_scale = clampf([1000.0, 760.0, 600.0, 600.0][g] / maxf(tall, 1.0), 0.45, 1.0)
+	get_viewport().scaling_3d_scale = clampf([1000.0, 760.0, 600.0, 500.0][g] / maxf(tall, 1.0), 0.45, 1.0)
 	ground.sun.directional_shadow_max_distance = [95.0, 70.0, 45.0, 45.0][g]
-	# Shadows stay on even at the lightest setting: this renderer lights a scene without them much darker.
+	# Shadows stay on, in the same mode, even at the lightest setting: without them this renderer lights the scene much
+	# darker, and another mode means building every shader again in the middle of play.
 	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 1536, 1024][g], true)
-	ground.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if g < 3 else DirectionalLight3D.SHADOW_ORTHOGONAL
 	ground.crowd.visible_instance_count = int(ground.crowd.instance_count * [1.0, 0.8, 0.6, 0.45][g])
 func _watch_speed(dt: float) -> void:
 	if pilot: return

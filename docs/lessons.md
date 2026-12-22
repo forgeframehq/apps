@@ -164,10 +164,10 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 
 **A Control inside a CanvasLayer has no size by itself.** Anchors did nothing and every control drew at 0,0. Set `size` from the viewport and on `size_changed`.
 
-**Godot on the Android emulator in Actions: use `-gpu swangle_indirect`.** With `swiftshader_indirect` every shader fails ("active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)") and the screen stays white, though the same APK is fine on a phone. Software drawing gives about a frame a second: shrink the screen with `wm size`, wait longer between taps, and run `am set-debug-app --persistent <package>`, or Android's "isn't responding" box covers the game and the test's own taps press "Close app". (`hide_error_dialogs` is worse: Android then closes the game without asking.)
+**Godot on the Android emulator in Actions: use `-gpu swangle_indirect`.** With `swiftshader_indirect` every shader fails ("active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)") and the screen stays white, though the same APK is fine on a phone. Software drawing gives about a frame a second: shrink the screen with `wm size`, wait longer between taps, and tap Wait when `dumpsys window windows` lists "Application Not Responding": that box covers the game, and the test's own taps would press "Close app". (`hide_error_dialogs` is worse: Android then closes the game without asking.)
 
 **On a new emulator the first launch can close by itself.** Android changes its configuration just after the first start, the activity is made again, and Godot quits. Wait after boot, check `pidof`, and start it a second time.
 
 **A session may not create or edit releases** (`gh api` answers 403). A workflow with `contents: write` does it, started by pushing a small file (`over-and-out/release/publish.txt`).
 
-**Do not turn a light's shadow off to save time in Godot's Compatibility renderer.** Lights with shadows are drawn in a second pass and added differently, so the whole scene goes visibly darker without them. Shorten the shadow distance and shrink the shadow map instead.
+**Do not turn a light's shadow off to save time in Godot's Compatibility renderer.** Lights with shadows are drawn in a second pass and added differently, so the whole scene goes visibly darker without them. Shorten the shadow distance and shrink the shadow map instead. Do not change the shadow mode during play either: it rebuilds every shader, and on the emulator that froze the game long enough for Android to close it.

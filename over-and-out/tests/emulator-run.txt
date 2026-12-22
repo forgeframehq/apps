@@ -1,1 +1,1 @@
-0.2 final build, two tries
+0.2 final build, no shader rebuilding during play
