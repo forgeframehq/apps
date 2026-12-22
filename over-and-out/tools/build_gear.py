@@ -30,7 +30,10 @@ for k in range(23):
     sw = .020 + .026 * math.exp(-((t - .68) / .25) ** 2); edge = .009 + .014 * math.exp(-((t - .68) / .26) ** 2)
     if t > .95: sw *= .72; edge *= .8
     rows.append([Vector(p) for p in ((-w * .96, -.012, z), (-w * .5, -.0145, z), (0, -.0155, z), (w * .5, -.0145, z), (w * .96, -.012, z), (w, -.009, z), (w, -.009 + edge, z), (w * .55, -.006 + edge + sw * .35, z), (w * .12, -.012 + sw + .008, z), (-w * .12, -.012 + sw + .008, z), (-w * .55, -.006 + edge + sw * .35, z), (-w, -.009 + edge, z), (-w, -.009, z))])
-loft(rows, 0)
+loft(rows, 0); bm.normal_update()
+for f in bm.faces:                                          # the sticker is only on the hitting side
+    if f.material_index == 0 and f.calc_center_median().y > -.0085:
+        for l in f.loops: l[uv].uv.y = .03 + .22 * max(0, min(1, l[uv].uv.y))
 for f in bm.faces: f.smooth = True
 bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
 me = bpy.data.meshes.new('Bat'); bm.to_mesh(me); o = bpy.data.objects.new('Bat', me); bpy.context.scene.collection.objects.link(o)

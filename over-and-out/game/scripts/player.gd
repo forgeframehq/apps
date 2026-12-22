@@ -32,18 +32,6 @@ var _step := 0.0
 
 static func tex(path: String) -> Texture2D: return load("res://art/" + path)
 
-static func cloth(kit: String) -> StandardMaterial3D:
-	if not _mats.has(kit):
-		var m := StandardMaterial3D.new()
-		if kit == "umpire": m.albedo_color = Color(0.93, 0.93, 0.90)
-		else: m.albedo_texture = tex("kit_%s.png" % kit)
-		m.roughness = 0.9; m.metallic_specular = 0.25
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		m.normal_enabled = true; m.normal_texture = tex("cloth_n.png"); m.normal_scale = 0.32
-		m.uv1_triplanar = false
-		_mats[kit] = m
-	return _mats[kit]
-
 static func plain(name: String, c: Color, rough := 0.7, metal := 0.0) -> StandardMaterial3D:
 	if not _mats.has(name):
 		var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; m.metallic = metal
@@ -53,65 +41,49 @@ static func plain(name: String, c: Color, rough := 0.7, metal := 0.0) -> Standar
 
 ## The teams are made up. colours: shirt, trim, bat grip; edge: small strengths used by the computer and the bowling.
 const TEAM := {
-	"herons": {"name": "HERONS", "town": "Saltmarsh", "c": [Color("1660b8"), Color("ffd23c")], "gear": [Color("145c96"), Color("ffd240")], "bat": 0.02, "bowl": 0.0, "line": "Steady hands, strong off the front foot"},
-	"kites": {"name": "KITES", "town": "Redcliff", "c": [Color("b01e2c"), Color("ffe9c8")], "gear": [Color("8e1a20"), Color("ffe8c4")], "bat": 0.0, "bowl": 0.02, "line": "Quick bowlers who hit the deck hard"},
-	"otters": {"name": "OTTERS", "town": "Greenwater", "c": [Color("0f7a4c"), Color("f4f7ee")], "gear": [Color("0f6846"), Color("f0f4e2")], "bat": 0.01, "bowl": 0.01, "line": "Sharp in the field, hard to shift"},
-	"embers": {"name": "EMBERS", "town": "Ashfield", "c": [Color("33343d"), Color("ff8a2a")], "gear": [Color("2b2c35"), Color("f07a20")], "bat": 0.03, "bowl": -0.01, "line": "Swing at everything, ask questions later"},
+	"herons": {"name": "HERONS", "town": "Saltmarsh", "c": [Color("1660b8"), Color("ffd23c")], "gear": [Color("16305c"), Color("f6c945")], "pad": Color("1b2f5a"), "bat": 0.02, "bowl": 0.0, "line": "Steady hands, strong off the front foot"},
+	"kites": {"name": "KITES", "town": "Redcliff", "c": [Color("b01e2c"), Color("ffe9c8")], "gear": [Color("4d1020"), Color("f2d6a4")], "pad": Color("4a1422"), "bat": 0.0, "bowl": 0.02, "line": "Quick bowlers who hit the deck hard"},
+	"otters": {"name": "OTTERS", "town": "Greenwater", "c": [Color("0f7a4c"), Color("f4f7ee")], "gear": [Color("0c4a34"), Color("f0f4e2")], "pad": Color("e8e8e0"), "bat": 0.01, "bowl": 0.01, "line": "Sharp in the field, hard to shift"},
+	"embers": {"name": "EMBERS", "town": "Ashfield", "c": [Color("33343d"), Color("ff8a2a")], "gear": [Color("23242c"), Color("f07a20")], "pad": Color("2a2b34"), "bat": 0.03, "bowl": -0.01, "line": "Swing at everything, ask questions later"},
 }
 static func make(r: Role, kit: String, tone: int) -> Player:
-	if _scene == null: _scene = load("res://models/player.glb")
+	if _scene == null: _scene = load("res://models/squad.glb")
 	var p := Player.new(); p.role = r
 	var body: Node3D = _scene.instantiate(); p.add_child(body)
 	p.sk = body.find_children("*", "Skeleton3D", true, false)[0]
 	p.clips = body.find_children("*", "AnimationPlayer", true, false)[0]
 	for a in p.clips.get_animation_list(): p.clips.get_animation(a).loop_mode = Animation.LOOP_LINEAR
-	var show := ["Skin", "Eyes", "Shirt", "Trousers", "Shoes"]
-	match r:
-		Role.BATTER: show += ["Helmet", "Pad_l", "Pad_r", "PadTop_l", "PadTop_r", "BatGloves", "Hair"]
-		Role.KEEPER: show += ["Cap", "KeeperGloves", "Hair", "Pad_l", "Pad_r"]
-		Role.BOWLER: show += ["Hair"]
-		Role.UMPIRE: show += ["Cap", "Hair"]
-		_: show += (["Cap", "Hair"] if tone != 1 else ["Hair"])
-	var c: Array = TEAM[kit]["gear"] if TEAM.has(kit) else [Color("f2efe2"), Color("20242c")]; var main_c: Color = c[0]; var trim_c: Color = c[1]
+	var model: String = {Role.BATTER: "Batter", Role.BOWLER: "Bowler", Role.KEEPER: "Keeper", Role.UMPIRE: "Umpire"}.get(r, "Fielder" if tone % 2 == 0 else "Bowler")
 	for m: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
-		if not (m.name in show): m.free(); continue
-		if m.name == "Eyes": m.visibility_range_end = 22.0
-		if m.name in ["Eyes", "Hair", "BatGloves", "KeeperGloves"]: m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		for i in m.mesh.get_surface_count():
-			var n := m.mesh.surface_get_material(i).resource_name
-			var mat: Material = null
-			match n:
-				"Skin":
-					var key := "skin%d" % (tone % 3)
-					if not _mats.has(key):
-						var s := StandardMaterial3D.new(); s.albedo_texture = tex(key + ".png"); s.roughness = 0.62; s.metallic_specular = 0.35
-						s.rim_enabled = true; s.rim = 0.25; s.rim_tint = 0.8
-						_mats[key] = s
-					mat = _mats[key]
-				"Shirt": mat = cloth(kit)
-				"Trousers": mat = cloth(kit) if kit != "umpire" else plain("ump_legs", Color("1d222b"), 0.9)
-				"KitMain": mat = plain(kit + "_main", main_c, 0.45)
-				"KitTrim": mat = plain(kit + "_trim", trim_c, 0.6)
-				"PadTrim": mat = plain(kit + "_strap", main_c.darkened(0.2), 0.8)
-				"ShoeTrim": mat = plain(kit + "_shoe", main_c, 0.6)
-			if mat == null: mat = m.mesh.surface_get_material(i)
-			(mat as StandardMaterial3D).vertex_color_use_as_albedo = true      # the model carries its own soft corner shade
-			m.set_surface_override_material(i, mat)
+		if m.name == model:
+			m.set_surface_override_material(0, skin(model, kit)); m.lod_bias = 0.6 if r == Role.FIELDER else 1.0
+		elif m.name == "BatGloves" and r == Role.BATTER:
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for i in m.mesh.get_surface_count():
+				var n := m.mesh.surface_get_material(i).resource_name
+				var mat := plain(kit + "_cuff", TEAM[kit]["pad"], 0.6) if n == "KitMain" else (plain("glove", Color(0.80, 0.80, 0.78), 0.75) if n == "Pad" else plain("palm", Color(0.62, 0.60, 0.55), 0.85))
+				mat.vertex_color_use_as_albedo = true; m.set_surface_override_material(i, mat)
+		else: m.free()
 	p.poser = Poser.new(p.sk)
 	if r == Role.BATTER:
 		p.poser.uses_bat = true
-		p.bat = load("res://models/bat.glb").instantiate(); p.sk.add_child(p.bat)
+		p.bat = load("res://models/bat.glb").instantiate(); body.add_child(p.bat)
 		for m: MeshInstance3D in p.bat.find_children("*", "MeshInstance3D", true, false):
 			var w := StandardMaterial3D.new(); w.albedo_texture = tex("willow.png"); w.roughness = 0.5
-			m.set_surface_override_material(0, w)
-			m.set_surface_override_material(1, plain(kit + "_grip", trim_c, 0.8))
+			m.set_surface_override_material(0, w); m.set_surface_override_material(1, plain(kit + "_grip", TEAM[kit]["gear"][1], 0.8))
 		for s in Poser.SIDES: p.poser.curl(s, 1.0)
-	elif r == Role.BOWLER:
-		p.poser.curl("r", 0.16); p.poser.curl("l", 0.24)
-	else:
-		for s in Poser.SIDES: p.poser.curl(s, 0.35)
 	p.roams = r == Role.FIELDER or r == Role.KEEPER
 	return p
+
+static func skin(model: String, kit: String) -> StandardMaterial3D:
+	var key := model + kit
+	if not _mats.has(key):
+		var m := StandardMaterial3D.new(); var f := "sq_" + model.to_lower()
+		m.albedo_texture = tex(f + ("_%s.jpg" % kit if TEAM.has(kit) else ".jpg")); m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		m.roughness = 0.78; m.metallic_specular = 0.32; m.rim_enabled = true; m.rim = 0.16; m.rim_tint = 0.6
+		if ResourceLoader.exists("res://art/" + f + "_n.jpg"): m.normal_enabled = true; m.normal_texture = tex(f + "_n.jpg"); m.normal_scale = 0.9
+		_mats[key] = m
+	return _mats[key]
 
 ## Starts a hand-made movement; at is where in it to begin.
 func perform(ks: Array, at := 0.0, rate := 1.0, blend := 0.2) -> void:

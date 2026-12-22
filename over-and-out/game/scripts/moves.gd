@@ -28,11 +28,15 @@ const LIFT := {
 	"lf": [0.30, 0, 0.02, 24, 0], "rf": [-0.30, 0, 0.0, 2, 0], "hip": [-0.03, -0.17, -0.02], "hipr": [6, 14, 2], "chest": [0, 32, 4], "head": [76, 16, 0],
 	"grip": [-0.25, 1.02, 0.27], "toe": [-0.50, 0.84, 0.10], "face": [0.3, 0.1, 0.9]}
 
+const READY := {                                             # bat off the ground, hands by the back hip, knees soft
+	"lf": [0.27, 0, 0.03, 30, 0], "rf": [-0.25, 0, 0.0, 0, 0], "hip": [0.0, -0.165, -0.05], "hipr": [16, 18, 0], "chest": [27, 40, 2], "head": [76, 12, 0],
+	"grip": [-0.05, 0.90, 0.36], "toe": [-0.16, 0.28, 0.94], "face": [0.5, 0.80, -0.20]}
+
 static func setup() -> void:
 	if stance.size() > 0: return
-	var tap := STAND.duplicate(true); tap["grip"] = [-0.04, 0.83, 0.36]; tap["toe"] = [-0.34, -0.93, 0.02]
-	stance = Poser.keys([[0.0, STAND], [0.35, tap], [0.5, STAND], [0.9, STAND], [1.2, tap], [1.36, STAND], [2.6, STAND]])
-	backlift = Poser.keys([[0.0, STAND], [0.42, LIFT], [0.8, LIFT]])
+	var ease := READY.duplicate(true); ease["hip"] = [0.0, -0.185, -0.05]; ease["grip"] = [-0.05, 0.88, 0.37]; ease["toe"] = [-0.18, 0.36, 0.91]
+	stance = Poser.keys([[0.0, READY], [0.7, ease], [1.4, READY]])
+	backlift = Poser.keys([[0.0, READY], [0.42, LIFT], [0.8, LIFT]])
 	# Right-arm fast. Time 0 is the start of the leap, REL is the release; z = 0 is where the front foot lands.
 	bowl = Poser.keys([
 		[0.00, {"hip": [0, -0.05, -3.05], "hipr": [0, 8, 0], "chest": [12, 12, 0], "head": [0, 5, 0], "lf": [0.09, 0.02, -2.75, 0, 0], "rf": [-0.09, 0.35, -3.45, 0, 60], "lh": [0.22, 1.10, -2.72], "rh": [-0.32, 0.98, -3.22], "arm": [0, 0]}],

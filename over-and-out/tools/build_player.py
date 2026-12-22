@@ -40,8 +40,9 @@ def target(v, path, amount):
 V, FACES, UVS = load_base()
 for race, a in (('asian', .30), ('caucasian', .40), ('african', .30)):
     target(V, f'macrodetails/{race}-male-young', a)
-target(V, 'macrodetails/universal-male-young-averagemuscle-averageweight', .45)
-target(V, 'macrodetails/universal-male-young-maxmuscle-averageweight', .55)
+target(V, 'macrodetails/universal-male-young-averagemuscle-averageweight', .25)
+target(V, 'macrodetails/universal-male-young-maxmuscle-averageweight', .40)
+target(V, 'macrodetails/universal-male-young-maxmuscle-maxweight', .35)
 target(V, 'macrodetails/height/male-young-averagemuscle-averageweight-maxheight', .28)
 target(V, 'chin/chin-width-incr', .3)
 
@@ -461,6 +462,14 @@ brim(bm, sc.y - sry - .006, sc.z + .004, .074, .076, .020, 0)
 bmesh.ops.create_uvsphere(bm, u_segments=8, v_segments=6, radius=.007, matrix=Matrix.Translation((0, sc.y, sc.z + (srz + .013) * 1.03)))
 bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
 cap = finish(bm, 'Cap', [M_KIT, M_TRIM]); rigid(cap, 'head')
+# the umpire's wide hat
+bm = bmesh.new(); dome(bm, .016, -.004, seg=32, squash=1.10); rows = []
+for k, (out, dz) in enumerate(((.012, -.002), (.040, -.010), (.070, -.012), (.088, -.006), (.088, -.012), (.050, -.018), (.010, -.008))):
+    rows.append([bm.verts.new((sc.x + (srx + out) * math.cos(a), sc.y + (sry + out) * math.sin(a), sc.z + dz - .010 * math.cos(2 * a))) for a in np.linspace(0, 2 * math.pi, 32, endpoint=False)])
+for a, b in zip(rows, rows[1:]):
+    for i in range(32): bm.faces.new((a[i], a[(i + 1) % 32], b[(i + 1) % 32], b[i])).material_index = 0
+bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+rigid(finish(bm, 'Hat', [material('HatFelt', (.03, .03, .035), .9)]), 'head')
 
 
 bm = bmesh.new()
@@ -506,13 +515,13 @@ for s in SIDES:
         tube(bm, pts, .0235, 0, 8)
     for z, w in ((.30, .085), (.62, .079), (.88, .074)):          # straps
         c = K + (A - K) * z; pts = [c + Vector((math.sin(a) * w, -math.cos(a) * w, 0)) for a in np.linspace(1.3, 2 * math.pi - 1.3, 12)]
-        for dz in (-.012, 0, .012): tube(bm, [p + Vector((0, 0, dz)) for p in pts], .0065, 1, 4)
+        for dz in (-.020, -.007, .007, .020): tube(bm, [p + Vector((0, 0, dz)) for p in pts], .0085, 2, 4)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    o = finish(bm, 'Pad_' + s, [M_PAD, M_PADT]); rigid(o, 'calf_' + s)
-    bm = bmesh.new(); t0v = K + (T - K) * .50
-    pad_panel(bm, t0v, K + (T - K) * .12, .098, .090, 6, 1.12, .012, .020, ribs=7)
+    o = finish(bm, 'Pad_' + s, [material('PadFace', (.1, .12, .3), .6), M_PADT, material('Strap', (.85, .85, .85), .8)]); rigid(o, 'calf_' + s)
+    bm = bmesh.new(); t0v = K + (T - K) * .34
+    pad_panel(bm, t0v, K + (T - K) * .06, .100, .094, 5, 1.05, .008, .016, ribs=7)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    o = finish(bm, 'PadTop_' + s, [M_PAD, M_PADT]); rigid(o, 'thigh_' + s)
+    o = finish(bm, 'PadTop_' + s, [material('PadFace', (.1, .12, .3), .6), M_PADT]); rigid(o, 'thigh_' + s)
 
 # ---------------------------------------------------------------- batting gloves (grown from the hand) and keeper gloves
 def gloves(name, grow, finger, mats, cuff):
@@ -625,7 +634,7 @@ def shade(names, blockers, reach=.30, floor=.34, rays=72):
             c = floor + (1 - floor) * (lit / rays) ** 1.1; att.data[v.index].color = (c, c, c, 1)
         me.color_attributes.active_color = att
 BODY = ['Skin', 'Shirt', 'Trousers', 'Shoes']
-shade(BODY, BODY); shade(['Hair', 'Cap', 'Eyes'], ['Skin', 'Cap']); shade(['Helmet'], ['Helmet', 'Skin'])
+shade(BODY, BODY); shade(['Hair', 'Cap', 'Hat', 'Eyes'], ['Skin', 'Cap']); shade(['Helmet'], ['Helmet', 'Skin'])
 for s in SIDES: shade(['Pad_' + s, 'PadTop_' + s], ['Pad_' + s, 'PadTop_' + s, 'Trousers', 'Shoes'], .16)
 for n in ('BatGloves', 'KeeperGloves'): shade([n], [n], .08)
 

@@ -101,6 +101,7 @@ func _init(skeleton: Skeleton3D) -> void:
 	for s in SIDES:
 		main.append_array(["clavicle_" + s, "upperarm_" + s, "lowerarm_" + s, "hand_" + s, "thigh_" + s, "calf_" + s, "foot_" + s, "ball_" + s])
 	for s in SIDES:
+		if id.has("twist_" + s): main.append("twist_" + s)
 		var h := _r("hand_" + s)
 		var d := (_r("middle_01_" + s) - h).normalized()
 		var g := _r("index_01_" + s) - _r("pinky_01_" + s)
@@ -210,9 +211,11 @@ func solve(v: PackedFloat32Array) -> void:
 			var fore := (at["hand_" + s] - at["lowerarm_" + s] as Vector3).normalized()      # share the wrist twist with the forearm
 			var rel: Quaternion = (grip_turn[s] * (turn["lowerarm_" + s] as Basis).transposed()).get_rotation_quaternion()
 			var tw := 2.0 * atan2(Vector3(rel.x, rel.y, rel.z).dot(fore), rel.w)
-			turn["lowerarm_" + s] = Basis(fore, wrapf(tw, -PI, PI) * 0.6) * turn["lowerarm_" + s]
+			turn["lowerarm_" + s] = Basis(fore, wrapf(tw, -PI, PI) * 0.18) * turn["lowerarm_" + s]
+			if id.has("twist_" + s): turn["twist_" + s] = Basis(fore, wrapf(tw, -PI, PI) * 0.55) * turn["lowerarm_" + s]
 		else:
 			turn["hand_" + s] = turn["lowerarm_" + s]
+			if id.has("twist_" + s): turn["twist_" + s] = turn["lowerarm_" + s]
 
 ## Writes the solved pose to the skeleton; mix < 1 blends from what is there (a clip or a snapshot).
 func apply(mix := 1.0, from: Dictionary = {}) -> void:

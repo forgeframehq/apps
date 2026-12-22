@@ -14,13 +14,10 @@ adb shell am start -W -n $P/com.godot.game.GodotAppLauncher 2>&1 | tee -a "$OUT/
 sleep 40
 adb shell pidof $P > /dev/null || { echo "closed at the first start, starting it again" >> "$OUT/notes.txt"; adb shell am start -W -n $P/com.godot.game.GodotAppLauncher; sleep 40; }
 adb shell wm size >> "$OUT/notes.txt"; shot 01_title
-tap 1200 500; sleep 10; shot 02_menu
-tap 1899 669; sleep 10; shot 03_how; tap 540 978; sleep 10; shot 04_how2; tap 200 85; sleep 10
-tap 525 585; sleep 10; shot 05_teams; tap 1437 978; sleep 12; shot 06_bat_start
-for i in $(seq 1 22); do adb shell input swipe 687 208 625 342 250; shot "07_bat_$(printf %02d $i)"; sleep 2; done
-adb shell input keyevent 4; sleep 10; shot 08_back_to_menu
-tap 1224 585; sleep 10; tap 1437 978; sleep 25; shot 09_bowl_ready; tap 1050 1010; tap 2175 855
-for i in $(seq 1 16); do tap 1900 700; shot "10_bowl_$(printf %02d $i)"; sleep 2; done
+tap 618 818; sleep 10; shot 02_settings; tap 130 90; sleep 10
+tap 451 658; sleep 12; shot 03_start
+for i in $(seq 1 22); do tap $((i % 3 == 0 ? 2205 : 1915)) 810; shot "04_bat_$(printf %02d $i)"; sleep 2; done
+tap 2290 90; sleep 5; shot 05_paused; adb shell input keyevent 4; sleep 10; shot 06_back_key
 adb shell pidof $P > "$OUT/still-running.txt" && echo "still running" >> "$OUT/notes.txt" || echo "NOT RUNNING" >> "$OUT/notes.txt"
 adb logcat -d | grep -iE "godot|overandout|AndroidRuntime|FATAL" > "$OUT/log-all.txt"; (head -60 "$OUT/log-all.txt"; echo ...; tail -100 "$OUT/log-all.txt") > "$OUT/log.txt"; rm "$OUT/log-all.txt"
 adb shell dumpsys package $P | grep -E "versionName|versionCode|primaryCpuAbi" >> "$OUT/notes.txt"

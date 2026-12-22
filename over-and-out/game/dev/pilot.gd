@@ -2,7 +2,7 @@ extends Node
 ## Test pilot: --auto=<folder> plays by itself with real touches and saves pictures.
 ## --mode=bat|bowl|full|nets|menus  --sloppy=<seconds of timing spread>  --cam=1  --pace=0..2  --you=0..3  --opp=0..3  --balls=<stop after n>  --grade=0..3 (how light the drawing is)
 var m: Node
-var out := ""; var mode := "bat"; var sloppy := 0.0; var err := 0.0; var stop := 99; var t := 0.0; var done := {}; var step := 0; var key := -1; var aims := {}
+var out := ""; var mode := "bat"; var sloppy := 0.0; var err := 0.0; var stop := 99; var t := 0.0; var done := {}; var step := 0; var key := -1; var aims := {}; var drawn := {}
 
 func _ready() -> void:
 	process_priority = 10
@@ -26,6 +26,7 @@ func snap(n: String) -> void:
 	if done.has(n) or DisplayServer.get_name() == "headless": return
 	done[n] = true; RenderingServer.render_loop_enabled = true          # draw only the frames that are kept
 	await RenderingServer.frame_post_draw
+	drawn[n] = [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0)]
 	get_viewport().get_texture().get_image().save_jpg("%s/%s.jpg" % [out, n], 0.9); RenderingServer.render_loop_enabled = false
 
 func _process(dt: float) -> void:
@@ -43,20 +44,16 @@ func _process(dt: float) -> void:
 		_: _play()
 
 func _finish() -> void:
+	print("DRAWN ", drawn)
 	print("AUTO %s %d/%d target %d %s %s" % [mode, m.runs, m.wickets, m.target, m.log, m.first]); get_tree().quit()
 
 func _menus() -> void:
-	var s := ["title", "menu", "teams", "settings"]
-	if step < 4:
-		if t > 0.8: snap("0%d_%s" % [step, s[step]])
-		if t > 1.0: step += 1; t = 0.0; m.front(s[step] if step < 4 else "how", {"mode": "bat"})
-		return
-	var i := step - 4
-	if t > 1.38: snap("h%02d" % i)
-	if t > 1.6:
-		step += 1; t = 0.0; m.hud._lesson = i + 1
-		if i + 1 >= Hud.LESSONS.size(): get_tree().quit()
-		else: m.hud.open("how")
+	var s := ["title", "settings"]
+	if t > 1.4: snap("0%d_%s" % [step, s[step]])
+	if t > 1.7:
+		step += 1; t = 0.0
+		if step >= s.size(): get_tree().quit()
+		else: m.front(s[step])
 
 func _play() -> void:
 	var n: int = m.log.size() + (0 if m.state != m.DEAD else -1) + (m.errs.size() if mode == "nets" else 0)
@@ -79,22 +76,20 @@ func _play() -> void:
 
 func _bat(n: int, b: String) -> void:
 	if m.state == m.READY and m.t > 0.7 and m.cut == "": snap(b + "a_ready")
-	if m.wants_touch() and not m.path.is_empty():                 # the left thumb steers into line
+	var early: bool = m.state in [m.READY, m.RUNUP]
+	if early and not m.path.is_empty():                           # the left thumb steers into line
 		var x := clampf(Ball.at(m.path, Ball.time_at_z(m.path, m.GUARD.z + 0.5)).x + [0.42, 0.95, 0.35, 0.10, 0.5, 0.42][n % 6], -0.3, 1.05)
 		var push: float = clampf((x - m.striker.position.x) * 6.0, -1, 1) * m.map_flip()
 		if not has_meta("thumb"): set_meta("thumb", true); touch(1, m.hud.stick_home(), true)
 		drag(1, m.hud.stick_home() + Vector2(push * 78.0, 0))
-	elif has_meta("thumb"): remove_meta("thumb"); touch(1, m.hud.stick_home(), false)
+	elif has_meta("thumb") and not aims.has("aim"): remove_meta("thumb"); touch(1, m.hud.stick_home(), false)
 	if m.state != m.FLIGHT or m.played or m.ft < 0.05 or (n % 6 == 4 and sloppy == 0.0): return
 	var ang: float = [15.0, 85.0, -80.0, -50.0, 0.0, 0.0][n % 6]; var up: bool = n % 6 in [2, 5]
-	if m.hud.loft != up:
-		if not aims.has("loft"): aims["loft"] = true; touch(5, m.hud.loft_home(), true); touch(5, m.hud.loft_home(), false)
-		return
 	var g: Vector3 = Rules.heading(ang) * m.map_flip(); var z: float = m.striker.position.z; var pr := Ball.at(m.path, Ball.time_at_z(m.path, z + 0.45))
+	if m.ft > 0.10 and not aims.has("aim"): aims["aim"] = true; set_meta("thumb", true); touch(1, m.hud.stick_home(), true); drag(1, m.hud.stick_home() + Vector2(g.x, g.z) * 78.0)      # then it aims
 	var k := Rules.pick_stroke(ang, pr.y, m.striker.position.x - pr.x, up, false); var back := Rules.best_foot(m.path["pts"][m.path["bounce_i"]].z)
-	if m.ft + Rules.LEAD >= Ball.time_at_z(m.path, z + Rules.STROKES[k][1 if back else 0]) - 0.004 + err and not aims.has("swipe"):
-		aims["swipe"] = true; var o: Vector2 = m.hud.size * Vector2(0.66, 0.5); var d := Vector2(g.x, g.z)
-		touch(3, o, true); drag(3, o + d * 30); drag(3, o + d * 90); touch(3, o + d * 120, false)
+	if m.ft + Rules.LEAD >= Ball.time_at_z(m.path, z + Rules.STROKES[k][1 if back else 0]) - 0.004 + err and not aims.has("shot"):
+		aims["shot"] = true; var o: Vector2 = m.hud.loft_home() if up else m.hud.drive_home(); touch(3, o, true); touch(3, o, false)
 
 func _bowl(n: int, b: String) -> void:
 	var want: Vector2 = [Vector2(-0.15, -3.4), Vector2(-0.05, -8.0), Vector2(-0.2, 0.8), Vector2(-0.3, -3.2), Vector2(0.0, -8.1), Vector2(-0.12, -4.0)][n % 6]

@@ -37,7 +37,8 @@ def kit(name, base, side, trim, legs, crest, word, player, num, pattern):
     k = 2; im = Image.new('RGB', (N * k, N * k), base); d = ImageDraw.Draw(im); W = N * k
     top, hem = 0, int(W * .8)
     for ox in (0, W // 2):
-        if pattern == 'chevron':
+        if ox and pattern != 'yoke': pass                         # the back stays plain behind the number
+        elif pattern == 'chevron':
             for i, c in enumerate((side, trim)):
                 y = hem * (.34 + .13 * i); h = hem * (.10 if i == 0 else .025)
                 d.polygon([(ox, y - W * .06), (ox + W // 4, y + W * .05), (ox + W // 2, y - W * .06), (ox + W // 2, y - W * .06 + h), (ox + W // 4, y + W * .05 + h), (ox, y - W * .06 + h)], fill=c)
@@ -59,20 +60,20 @@ def kit(name, base, side, trim, legs, crest, word, player, num, pattern):
     d.rectangle([cx - W * .0035, 0, cx + W * .0035, hem * .20], fill=side)                # placket and buttons
     for i in range(3): d.ellipse([cx - W * .003, hem * (.09 + .045 * i), cx + W * .003, hem * (.09 + .045 * i) + W * .006], fill=trim)
     bx = W * 3 // 4
-    d.text((bx, hem * .22), player, font=font(int(W * .034)), fill=trim, anchor='mm')
-    d.text((bx, hem * .46), str(num), font=font(int(W * .17)), fill=trim, anchor='mm')
+    d.text((bx, hem * .165), player, font=font(int(W * .036)), fill=trim, anchor='mm')
+    d.text((bx, hem * .37), str(num), font=font(int(W * .23)), fill=trim, anchor='mm')
     y0 = hem; d.rectangle([0, y0, W, W], fill=base)
     d.rectangle([0, y0, W * .13, W], fill=base)                                     # sleeves: v runs shoulder (.18) to cuff (.02)
     d.rectangle([0, W * (1 - .064), W * .13, W * (1 - .050)], fill=trim); d.rectangle([0, W * (1 - .050), W * .13, W], fill=side)
-    d.rectangle([W * .1515, W * .8, W * .17, W], fill=legs); d.rectangle([W * .138, W * .8, W * .1515, W], fill=trim)
+    d.rectangle([W * .1515, W * .8, W * .17, W], fill=legs); d.rectangle([W * .138, W * .8, W * .1515, W], fill=legs); d.rectangle([W * .1405, W * .8, W * .1432, W], fill=trim); d.rectangle([W * .1452, W * .8, W * .1475, W], fill=trim)
     d.rectangle([W * .1575, W * .88, W * .165, W * .92], fill=legs)
     im = im.resize((N, N), Image.LANCZOS)
     im = Image.fromarray(np.clip(np.asarray(im, np.float32) * creases(N, num)[..., None], 0, 255).astype(np.uint8)); im.save(f'{GAME}/art/kit_{name}.png')
 
-kit('herons', (20, 92, 150), (10, 48, 92), (255, 210, 64), (16, 62, 110), heron, 'HERONS', 'RAVI K', 7, 'chevron')
-kit('kites', (178, 36, 36), (112, 18, 26), (255, 232, 196), (110, 22, 28), kite, 'KITES', 'OKORO', 11, 'stripes')
-kit('otters', (22, 124, 82), (10, 66, 48), (240, 244, 226), (12, 78, 56), otter, 'OTTERS', 'LINDQVIST', 4, 'yoke')
-kit('embers', (52, 54, 64), (240, 122, 32), (255, 206, 120), (34, 35, 43), ember, 'EMBERS', 'MARLOWE', 9, 'sash')
+kit('herons', (22, 74, 142), (12, 40, 84), (250, 204, 72), (20, 68, 132), heron, 'HERONS', 'ADEBO', 63, 'chevron')
+kit('kites', (124, 26, 44), (78, 14, 28), (246, 214, 160), (116, 24, 40), kite, 'KITES', 'TALLIS', 52, 'stripes')
+kit('otters', (22, 124, 82), (10, 66, 48), (240, 244, 226), (18, 108, 72), otter, 'OTTERS', 'LINDQVIST', 71, 'yoke')
+kit('embers', (52, 54, 64), (240, 122, 32), (255, 206, 120), (46, 48, 57), ember, 'EMBERS', 'MARLOWE', 84, 'sash')
 
 def tile_noise(n, cells, seed):
     r = np.random.default_rng(seed); g = r.random((cells, cells)); g = np.tile(g, (3, 3))

@@ -4,11 +4,12 @@ extends Node3D
 enum { FRONT, READY, RUNUP, FLIGHT, HIT, DEAD, BREAK, OVER }      # FRONT is every screen before a match
 const PACE := [[0.66, 0.82, 0.135], [0.80, 0.88, 0.110], [0.94, 0.97, 0.088]]      # game speed, bowling speed, timing window
 const RELEASE_ROOT := Vector3(-0.62, 0, 8.95)
-const GUARD := Vector3(0.36, 0, -8.80)
+const GUARD := Vector3(0.55, 0, -8.80)
 const TAP_AT := Moves.REL - 0.12          # when a bowler should tap, within the bowling movement
 
 var state := FRONT
 var t := 0.0                      # seconds in this state
+const BAT_EYE := Vector3(0.02, 1.62, -17.3)          # low behind the stumps, a little to the off side
 var opts := {"pace": 1, "cam": 1, "sound": 0, "lag": 0, "you": 0, "opp": 1}      # lag: milliseconds this player tends to be late
 var save := {"played": 0, "won": 0, "streak": 0, "best_streak": 0, "sixes": 0, "wickets": 0}
 var mode := "bat"                 # bat, bowl, full, nets
@@ -52,7 +53,7 @@ func _ready() -> void:
 	cam = Camera3D.new(); cam.far = 900.0; cam.near = 0.15; add_child(cam)
 	var layer := CanvasLayer.new(); add_child(layer)
 	hud = Hud.new(); hud.m = self; layer.add_child(hud)
-	hud.swiped.connect(_on_swipe)
+	hud.swiped.connect(_on_swipe); hud.shot.connect(_on_shot)
 	hud.option_changed.connect(func(): sfx.set_on(opts["sound"] == 0); _save())
 	_set_grade(0); front("title")
 	if pilot: add_child(pilot)
@@ -137,7 +138,6 @@ func front(screen: String, extra := {}) -> void:
 		partner.position = Vector3(30, 0, 60); umpire.visible = false
 	else:
 		umpire.visible = true
-		if screen in ["title", "menu"]: striker.position = Vector3(0.4, 0, 45)
 	hud.open(screen)
 
 func start() -> void:
@@ -160,7 +160,7 @@ func _innings(need: int) -> void:
 func _reset_field() -> void:
 	ground.reset_wickets(); in_hand = null; throw_t = -1.0; cut = ""; settled = false
 	striker.roams = false; striker.position = GUARD; striker.rotation.y = -PI / 2; striker.perform(Moves.stance, 0, 1, 0.0)
-	partner.roams = false; partner.position = Vector3(1.55, 0, 9.35); partner.rotation.y = PI + 0.25; partner.perform(Moves.partner_wait, 0, 1, 0.0)
+	partner.roams = false; partner.position = Vector3(-2.35, 0, 9.55); partner.rotation.y = PI - 0.20; partner.perform(Moves.partner_wait, 0, 1, 0.0)
 	umpire.perform(Moves.umpire_still, 0, 1, 0.3)
 	bowler.roams = false; bowler.rotation.y = PI; run_d = 15.5; run_v = 0.0; bowler.position = RELEASE_ROOT + Vector3(0, 0, run_d); bowler.run_clip("Idle", 1.0, 0.0)
 	for p: Player in fielders.values(): _post(p)
@@ -176,7 +176,7 @@ func _next_ball() -> void:
 		_release_from(); path = Ball.delivery(plan)
 	hud.hint = ""
 	if save["played"] < 2 and balls < 2 and mode != "nets":
-		hud.hint = "Move into line, then swipe where you want to hit it" if user_bats else "Move the ring to aim, choose a ball, then press BOWL"
+		hud.hint = "Joystick: move into line, then aim. Press DRIVE or LOFT on the bright green." if user_bats else "Move the ring to aim, choose a ball, then press BOWL"
 
 ## Where the hand will be at the moment of release, from the same keys the bowler will perform.
 func _release_from() -> void:
@@ -235,7 +235,12 @@ func _process(dt: float) -> void:
 		DEAD:
 			_carry(dt)
 			if t > (2.3 if cut != "" else 1.1): _finish_ball()
-	if wants_touch() and not played: _shuffle(dt)
+	if wants_touch() and state != FLIGHT: _shuffle(dt)      # once the ball is on its way the joystick aims
+	elif user_bats and state == FLIGHT and not played and opts["pace"] < 2:      # small steps into line by himself
+		if hud.stick.length() < 0.2: _still = Vector2.ZERO
+		var x := clampf(Ball.at(path, Ball.time_at_z(path, GUARD.z + 0.5)).x + 0.42, striker.position.x - 0.45, striker.position.x + 0.45); var go := absf(x - striker.position.x) > 0.06 and ft > 0.12
+		if go: striker.position.x = move_toward(striker.position.x, x, 0.8 * dt)
+		striker.shuffle = move_toward(striker.shuffle, 0.8 if go else 0.0, dt * 6.0)
 	else: striker.shuffle = move_toward(striker.shuffle, 0.0, dt * 6.0)
 	if bowl_touch() and not leapt: _aim(dt)
 	if in_hand: ball_node.position = _hand(in_hand)
@@ -277,7 +282,7 @@ func _run_up(dt: float) -> void:
 			var c := Ball.at(path, Ball.time_at_z(path, striker.position.z + 0.45)); stand_mark.visible = true; stand_mark.position = Vector3(clampf(c.x + 0.42, -0.3, 1.05), 0.03, striker.position.z)
 	if bowler.key_t < Moves.REL: return
 	if not user_bats: _own_ball()
-	ft = bowler.key_t - Moves.REL; in_hand = null; state = FLIGHT; t = 0.0; trail_pts.clear()
+	ft = bowler.key_t - Moves.REL; in_hand = null; state = FLIGHT; t = 0.0; _still = hud.stick; trail_pts.clear()
 	hud.show_chip("%s  %d km/h" % [str(plan["kind"]).capitalize(), int(plan["kph"])], 2.6)
 
 func _own_ball() -> void:                                    # the ball the player has just let go of
@@ -315,11 +320,24 @@ func _computer_bats(dt: float) -> void:
 	var kind := Rules.pick_stroke(ai["angle"], pr.y, striker.position.x - pr.x, ai["loft"], ai["tap"])
 	if ft + Rules.LEAD - Ball.time_at_z(path, striker.position.z + Rules.STROKES[kind][1 if ai["back"] else 0]) >= ai["err"]: _swing(ai["angle"], ai["loft"], ai["tap"], ai["soft"], -1 if ai["back"] else 1)
 
+## DRIVE or LOFT, at the moment it is pressed. The joystick points where the ball should go; left alone, the batter plays
+## the stroke the ball asks for.
+var _still := Vector2.ZERO           # where the thumb was as the ball left the hand: still moving, not yet aiming
+func _on_shot(up: bool) -> void:
+	if not user_bats or state != FLIGHT or played or ft < 0.05: return
+	var angle := 0.0
+	if hud.stick.length() > 0.35 and (_still.length() < 0.35 or hud.stick.distance_to(_still) > 0.45): angle = rad_to_deg(atan2(-hud.stick.x * map_flip(), hud.stick.y * map_flip()))
+	else:
+		var c := Ball.at(path, Ball.time_at_z(path, striker.position.z + 0.45)); var room: float = striker.position.x - c.x
+		if c.y > 0.95: angle = 80.0 if room > 0.62 else -80.0
+		elif room > 0.62: angle = 38.0
+		elif room < 0.10: angle = -45.0
+	_swing(angle, up, false, false, 0)
+
 func _on_swipe(dir: Vector2, tap: bool) -> void:
 	if not user_bats or state != FLIGHT or played or ft < 0.05: return
 	var g := Vector3(dir.x, 0, dir.y) * map_flip()              # screen up is away from the camera
-	var push := hud.stick.y * map_flip()                       # towards the bowler is forward
-	_swing(rad_to_deg(atan2(-g.x, g.z)) if not tap else 0.0, hud.loft and not tap, tap, false, 1 if push > 0.4 else (-1 if push < -0.4 else 0))
+	_swing(rad_to_deg(atan2(-g.x, g.z)) if not tap else 0.0, false, tap, false, 0)
 
 ## foot: 1 forward, -1 back, 0 let the batter choose (always sound, as in the first version).
 func _swing(angle: float, loft: bool, tap: bool, soft: bool, foot: int) -> void:
@@ -480,7 +498,7 @@ func _end() -> void:
 	t = 0.0; stand_mark.visible = false; ring.visible = false
 	if mode == "full" and first.is_empty():                    # change over
 		state = BREAK; first = {"team": bat_team(), "runs": runs, "wickets": wickets, "user": user_bats}
-		_reset_field(); ball_node.visible = false; hud.show_break(); return
+		_reset_field(); ball_node.visible = false; second_innings(); return
 	state = OVER; var tie := runs == target - 1; var won := (runs >= target) == user_bats and not tie
 	save["played"] += 1
 	if won: save["won"] += 1; save["streak"] += 1; save["best_streak"] = maxi(save["best_streak"], save["streak"]); ground.excite(1.6); sfx.hit("roar", -2.0)
@@ -500,31 +518,10 @@ func suit_timing() -> void:                                   # practice: shift 
 	hud.show_chip("Timing moved to suit you", 2.6)
 
 # ------------------------------------------------------------------ front screens: a live picture behind each
-const LESSON_SHOT := {"straight": ["drive", 0.0, Vector3(0.70, 0.34, 0.36)], "cover": ["drive", 38.0, Vector3(0.66, 0.34, 0.52)], "cut": ["cut", 82.0, Vector3(0.10, 0.85, 0.98)], "late": ["late cut", 135.0, Vector3(-0.2, 0.75, 0.90)],
-	"pull": ["pull", -85.0, Vector3(0.44, 1.12, 0.50)], "flick": ["flick", -60.0, Vector3(0.50, 0.50, 0.14)], "loft": ["loft", 0.0, Vector3(0.72, 0.45, 0.38)], "block": ["defend", 0.0, Vector3(0.60, 0.50, 0.38)]}
 
-func lesson(id: String, ball: bool) -> void: show["lesson"] = id; show["ball"] = ball; show["clock"] = 0.0; show["stage"] = 0; _reset_field()
 
-func _front(dt: float) -> void:
-	if show["screen"] != "how" or not show.has("lesson"): return
-	show["clock"] += dt; var c: float = show["clock"]
-	if show["ball"]:                                          # bowling lessons: the leap and release, over and over
-		bowler.position = GUARD + Vector3(-0.6, 0, 2.0); bowler.rotation.y = PI * 0.72; striker.position = Vector3(20, 0, 60)
-		if show["stage"] == 0: show["stage"] = 1; bowler.perform(Moves.bowl, 0.0, 0.55, 0.0)
-		ball_node.visible = bowler.key_t < Moves.REL; ball_node.position = _hand(bowler); ball_node.scale = Vector3.ONE
-		if c > 3.6: show["clock"] = 0.0; show["stage"] = 0
-		return
-	bowler.position = RELEASE_ROOT + Vector3(0, 0, 14)
-	var l: Array = LESSON_SHOT.get(show["lesson"], LESSON_SHOT["straight"]); var hit := 1.35
-	if show["stage"] == 0: show["stage"] = 1; striker.perform(Moves.stance, 0, 1, 0.2)
-	if show["stage"] == 1 and c > 0.55: show["stage"] = 2; striker.perform(Moves.backlift, 0, 0.9, 0.15)
-	if show["stage"] == 2 and c > hit - 0.34: show["stage"] = 3; striker.perform(Moves.shot(l[0], l[2], 0.20, l[1], l[0] == "loft", show["lesson"] == "back"), 0.0, 0.6, 0.1)
-	var at := striker.position + Vector3(-l[2].z, l[2].y, l[2].x); ball_node.visible = c > hit - 0.8 and c < hit + 1.0; ball_node.scale = Vector3.ONE * 1.3
-	if c < hit: ball_node.position = at + Vector3(0.0, 0.0, 9.0) * (hit - c)
-	else: ball_node.position = at + (Rules.heading(l[1]) + Vector3(0, 0.75 if l[0] == "loft" else 0.0, 0)) * (c - hit) * (14.0 if l[0] != "defend" else 2.0); ball_node.position.y = maxf(ball_node.position.y - 4.0 * (c - hit) * (c - hit), Ball.R)
-	if c > 3.2: show["clock"] = 0.0; show["stage"] = 0
+func _front(_dt: float) -> void: pass
 
-# ------------------------------------------------------------------ pictures
 func _draw_trail() -> void:
 	var im: ImmediateMesh = trail.mesh; im.clear_surfaces()
 	if not ball_node.visible or in_hand or state not in [FLIGHT, HIT]: trail_pts.clear(); return
@@ -547,7 +544,7 @@ func _camera(dt: float) -> void:
 		w = w * w * (3.0 - 2.0 * w)
 		if user_bats: p = p.lerp(Vector3(-1.6, 6.3, 31.0), w); a = a.lerp(Vector3(-0.2, 1.0, 0.0), w); f = lerpf(f, 21.0, w)
 		else: p = p.lerp(Vector3(0.5, 6.6, 31.5), w); a = Vector3(0, 0.1, -7.2).lerp(Vector3(0.0, 0.6, -1.0), w); f = lerpf(12.6, 19.0, w)
-	if opts["cam"] == 1 and user_bats: p = Vector3(-0.30, 2.95, -16.0); a = Vector3(0.05, 0.25, 0.0); f = 33.0
+	if opts["cam"] == 1 and user_bats: p = BAT_EYE; a = BAT_EYE + Vector3(-0.002, -0.088, 1.0); f = 15.2
 	if cut == "intro" and state == READY:                       # a look at the player before the first ball
 		var who := striker if user_bats else bowler; var w := cut_t * 0.16
 		p = who.position + Vector3(-2.6 * cos(w + 0.5), 1.15 + cut_t * 0.10, (2.9 if user_bats else -3.1) * sin(w + 0.75)); a = who.position + Vector3(0, 1.22, 0); f = 38.0; snap = true
@@ -578,14 +575,9 @@ func _camera(dt: float) -> void:
 	shake = move_toward(shake, 0.0, dt * 0.2)
 	cam.look_at_from_position(cam_pos + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.4, cam_at)
 
-func _front_view() -> Array:
-	match show["screen"]:
-		"teams": return [Vector3(0, 1.45, 3.9), Vector3(0, 1.02, -1.0), 38.0]
-		"how":
-			if show.get("ball", false): return [GUARD + Vector3(-3.9, 1.7, -2.4), GUARD + Vector3(-0.2, 1.05, 1.9), 42.0]
-			return [GUARD + Vector3(-3.0, 1.9, 4.2), GUARD + Vector3(0.38, 1.0, -0.58), 38.0]
-	var w := t * 0.05 + 0.6
-	return [Vector3(sin(w) * 9.0 + 2.0, 2.4, cos(w) * 7.0 - 4.0), Vector3(-2.6 * cos(w), 1.5, -9.0 + 2.6 * sin(w)), 50.0]
+func _front_view() -> Array:                                  # the batter waiting at the crease, to the right of the words
+	var w := sin(t * 0.22) * 0.5
+	return [GUARD + Vector3(-1.75 + w, 1.30, 3.5), GUARD + Vector3(-0.72, 1.12, 0.0), 30.0]
 
 # ------------------------------------------------------------------ keeping it smooth on slower phones
 var _slow := 0.0; var _frames := 0; var _grade := 0
@@ -596,7 +588,6 @@ func _set_grade(g: int) -> void:
 	# Shadows stay on, in the same mode, even at the lightest setting: without them this renderer lights the scene much
 	# darker, and another mode means building every shader again in the middle of play.
 	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 1536, 1024][g], true)
-	ground.crowd.visible_instance_count = int(ground.crowd.instance_count * [1.0, 0.8, 0.6, 0.45][g])
 func _watch_speed(dt: float) -> void:
 	if pilot: return
 	_slow += dt / Engine.time_scale; _frames += 1
@@ -606,5 +597,5 @@ func _watch_speed(dt: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if state == FRONT and show["screen"] in ["title", "menu"]: get_tree().quit()
-		else: front("menu")
+		if state == FRONT and show["screen"] in ["title"]: get_tree().quit()
+		else: front("title")
