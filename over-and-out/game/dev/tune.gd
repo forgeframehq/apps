@@ -17,7 +17,9 @@ func _initialize():
 		for t in [0.187, 0.34, 0.45, 0.66]: jobs["%s %.2f" % [k, t]] = [Moves.shot(k, bz[k], 0.34, ways.get(k, 0.0), k == "loft"), t]
 	for k in ["drive", "flick"]:
 		for t in [0.187, 0.34, 0.46, 0.68]: jobs["back %s %.2f" % [k, t]] = [Moves.shot(k, Vector3(.0, .9, .35), 0.34, 15.0 if k == "drive" else -50.0, false, true), t]
+	var only := OS.get_cmdline_user_args()
 	for k in jobs:
+		if only.size() > 0 and only[0] != "all" and not (k in only[0].split(",")): continue
 		var base := Poser.sample(jobs[k][0], jobs[k][1]); var hit: bool = k.ends_with("0.34"); var best := base.duplicate(); var linked: bool = " 0." in k; var turnto := func(v: PackedFloat32Array) -> float:
 			var t := p.get3(v, "toe"); var f := p.get3(v, "face"); return 0.35 * pow(Quaternion(Basis((-t).cross(f), -t, f)).angle_to(last), 2.0) if linked else 0.0
 		if k.ends_with("0.19"): last = lift

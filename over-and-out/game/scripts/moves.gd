@@ -102,7 +102,7 @@ static func arr(v: Vector3) -> Array: return [v.x, v.y, v.z]
 static func shot(kind: String, b: Vector3, tc: float, turn_deg: float, loft: bool, back := false, soft := false) -> Array:
 	var dir := Vector3(cos(deg_to_rad(turn_deg)), 0.35 if loft else -0.12, sin(deg_to_rad(turn_deg)))
 	var up := 0.12 if loft else 0.0
-	var k := {}; var mid := {}; var thru := {}; var fin := {}
+	var k := {}; var mid := {}; var thru := {}; var fin := {}; var high := {}
 	if back and kind in ["drive", "loft", "defend", "flick"]: return _back_foot(kind, b, tc, turn_deg, dir)
 	match kind:
 		"drive", "loft", "defend":
@@ -122,7 +122,11 @@ static func shot(kind: String, b: Vector3, tc: float, turn_deg: float, loft: boo
 			else:
 				var f := Vector3(dir.x, 0, dir.z).normalized()
 				thru = {"hip": [fx * 0.62, -0.13, fz * 0.6], "chest": [52 - turn_deg * 0.3, 16 - up * 60, -8], "head": [64 - turn_deg * 0.4, 16, 0], "rf": [-0.16, 0.0, 0.02, 24, 64], "grip": arr(g + f * 0.08 + Vector3(0, 0.26, 0.05)), "toe": arr((f * 0.36 + Vector3(0, -0.45, 0.76)).normalized()), "face": arr((f * 0.62 + Vector3(0, 0.72, 0.0)).normalized())}
-				fin = {"hip": [fx * 0.66, -0.07, fz * 0.6], "chest": [66 - turn_deg * 0.35, 0 - up * 70, -4], "head": [70 - turn_deg * 0.6, 2, 0], "grip": [fx * 0.66 + 0.46, 1.59 if loft else 1.55, 0.15 + f.z * 0.1], "toe": [0.10, 0.80, 0.58] if loft else [0.34, 0.64, 0.68], "face": [0.05, 0.66, -0.74]}
+				if loft:      # swings right through: hands past the front ear, the bat round behind the shoulders, chest to the bowler
+					high = {"hip": [fx * 0.66, -0.07, fz * 0.6], "chest": [66 - turn_deg * 0.35, -8, -4], "head": [70 - turn_deg * 0.6, 2, 0], "grip": [fx * 0.66 + 0.46, 1.59, 0.15 + f.z * 0.1], "toe": [0.10, 0.80, 0.58], "face": [0.05, 0.66, -0.74]}
+					fin = {"hip": [fx * 0.72, -0.04, fz * 0.5], "chest": [98 - turn_deg * 0.3, -10, 0], "head": [82 - turn_deg * 0.6, 0, 0], "rf": [-0.12, 0.0, 0.02, 40, 70], "grip": [fx * 0.72 + 0.26, 1.63, -0.12], "toe": [-0.74, 0.12, -0.66], "face": [0.20, 0.97, -0.05]}
+				else:      # checked: the bat stops out in front, its face to the sky, pointing after the ball
+					fin = {"hip": [fx * 0.66, -0.11, fz * 0.6], "chest": [58 - turn_deg * 0.35, 8, -6], "head": [66 - turn_deg * 0.5, 8, 0], "grip": arr(Vector3(fx * 0.66, 1.40, 0.25) + f * 0.40), "toe": arr((f * 0.55 + Vector3(0, 0.52, 0.58)).normalized()), "face": arr((Vector3(0, 0.86, -0.14) - f * 0.46).normalized())}
 		"cut", "late cut":
 			var toe := Vector3(0.18, clampf((b.y - 1.05) * 0.9, -0.55, 0.1), 0.88).normalized()
 			var g := b - toe * SWEET
@@ -146,6 +150,7 @@ static func shot(kind: String, b: Vector3, tc: float, turn_deg: float, loft: boo
 			thru = {"hipr": [48, 8, -4], "chest": [62, 18, -4], "head": [92, 18, 0], "grip": [0.37, 1.00, 0.0], "toe": [0.28, -0.93, 0.18], "face": [0.62, 0.05, -0.77]}
 			fin = {"chest": [80, 8, 0], "head": [104, 6, 0], "grip": [0.66, 1.42, 0.0], "toe": [0.66, 0.56, 0.48], "face": [-0.09, 0.72, -0.68]}
 	if soft: return Poser.keys([[-0.42, STAND], [0.0, LIFT], [tc * 0.55, mid], [tc, k], [tc + 0.16, thru], [tc + 1.0, thru], [tc + 1.8, STAND]])      # checked, no big finish
+	if loft and not high.is_empty(): return Poser.keys([[-0.42, STAND], [0.0, LIFT], [tc * 0.55, mid], [tc, k], [tc + 0.11, thru], [tc + 0.24, high], [tc + 0.42, fin], [tc + 1.1, fin], [tc + 1.9, STAND]])
 	return Poser.keys([[-0.42, STAND], [0.0, LIFT], [tc * 0.55, mid], [tc, k], [tc + 0.11, thru], [tc + 0.32, fin], [tc + 1.1, fin], [tc + 1.9, STAND]])
 
 ## Weight on the back foot, tall, hands high: the punch, the block and the turn off the hip.
