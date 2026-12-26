@@ -42,6 +42,9 @@ common/physics_ticks_per_second=60
 
 [rendering]
 
+; small phones allow few shader uniforms; with the default 32 lights the 3D shader does not link there and the shells vanish
+limits/opengl/max_renderable_lights=2
+limits/opengl/max_lights_per_object=2
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true

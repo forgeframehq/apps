@@ -15,9 +15,9 @@ adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 6;  snap 1-splash
 sleep 14; snap 2-title
 tap 50 77; sleep 5; snap 3-setup
-tap 50 95; sleep 6; snap 4-game
+tap 50 96; sleep 6; snap 4-game
 for n in 1 2 3 4 5 6; do
-  tap 50 85; sleep 1; snap "5-throw$n"
+  tap 50 88; sleep 1; snap "5-throw$n"
   sleep 4; tap 50 53; sleep 5
 done
 snap 6-later
@@ -25,5 +25,7 @@ adb shell input keyevent 4; sleep 2; snap 7-back
 adb logcat -d > "$OUT/logcat.txt"
 grep -E "godot|Godot|AndroidRuntime|FATAL" "$OUT/logcat.txt" | tail -80 > "$OUT/godot-log.txt"
 if ! adb shell pidof $APP; then echo "The app is no longer running"; exit 1; fi
-if grep -E "SCRIPT ERROR|SHADER ERROR|Parse Error|FATAL EXCEPTION.*kavidi|Failed loading resource" "$OUT/godot-log.txt"; then exit 1; fi
+if grep -E "SCRIPT ERROR|SHADER ERROR|linking failed|failed to compile|Parse Error|FATAL EXCEPTION.*kavidi|Failed loading resource" "$OUT/godot-log.txt"; then exit 1; fi
+# the taps are at fixed places: make sure the first ones really opened a game
+if cmp -s "$OUT/3-setup.png" "$OUT/4-game.png"; then echo "The game did not start"; exit 1; fi
 echo "Emulator run OK"

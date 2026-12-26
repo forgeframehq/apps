@@ -154,3 +154,8 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 - **Do not publish what failed.** The APK used to be attached to the download link whether or not the walk-through passed. Now a third job needs both the build and the walk-through, so a broken build cannot replace the one Sudhi has. Six of the eight builds this day failed the walk-through; none reached him.
 - **An emulator run can fail for the emulator's own reasons.** One run "failed at step 1" with the app open and working behind Android's "Pixel Launcher isn't responding" box. The screenshot showed it in a second. The test now dismisses that box, and the script sets `hide_error_dialogs`.
 
+
+## Kavidi (Godot 4.8)
+
+- **3D over 2D in the Compatibility renderer can vanish on small phones.** Godot's scene shader carries arrays for 32 lights; the emulator (261 fragment uniform vectors, and the ES 3.0 minimum is only 224) refused to link it, and every 3D shell was simply missing with the rest of the game fine. `rendering/limits/opengl/max_renderable_lights=2` and `max_lights_per_object=2` make it small. Desktop runs never show this: look at the emulator pictures.
+- **A smoke test must fail on "Program linking failed" too,** and must check that its fixed-place taps opened the screen they were meant to. The first run was green with an invisible throw and no throw made.
