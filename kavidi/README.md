@@ -15,7 +15,7 @@ A cowrie board race for Android: throw four shells, bring pieces in from START, 
 One set, the same on both boards (5 x 5 quick, 7 x 7 long). Sudhi asked for no rule switches.
 
 Mouths up 1, 2, 3 = move that many; 4 = move 4; none = move 8. 4, 8 and a capture give another throw. Only a 4
-(Chamma) or 8 (Ashta) brings a piece in, one per throw. A third 4 or 8 in a row loses the turn and undoes all three. Crossed squares are safe, and so is a pair. A side must capture once before it may go inside. HOME needs the exact throw.
+(Chamma) or 8 (Ashta) brings a piece in, one per throw. A third 4 or 8 in a row loses the turn and undoes all three. Crossed squares are safe; nothing else is, and landing on two rivals sends both back. A side must capture once before it may go inside. HOME needs the exact throw.
 
 ## Checks
 

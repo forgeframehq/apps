@@ -62,10 +62,13 @@ func cases() -> void:
 	check(m.hits == [[2, 0]], "capture found")
 	var ev := r.play(m, 2)
 	check(r.pos[2][0] == 0 and ev.again and r.captured_once[0], "captured piece goes back, throw again")
-	# a pair is protected, a crossed square too
+	# two together are both captured, a crossed square is safe
 	r.pos[0] = [3, 0, 0, 0]
 	r.pos[2] = [17, 17, 0, 0]
-	check(r.moves(0, 2).is_empty(), "pair blocks")
+	m = r.moves(0, 2)[0]
+	check(m.hits.size() == 2, "both of two pieces are captured")
+	r.play(m, 2)
+	check(r.pos[2] == [0, 0, 0, 0], "both go back to START")
 	r.pos[0] = [5, 0, 0, 0]
 	r.pos[2] = [19, 0, 0, 0]
 	check(r.cell(2, 19) == r.cell(0, 7), "shared square 2")

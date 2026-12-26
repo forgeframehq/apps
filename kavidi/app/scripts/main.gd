@@ -6,14 +6,15 @@ const COL_W := 1080.0
 const MIN_H := 1860.0
 
 const RULES := [
-	["Aim", "Bring all your pieces from START, round the board and into HOME in the middle. First side home wins."],
+	["Aim", "Bring your 4 pieces from START, round the board and into HOME in the middle. First side home wins."],
 	["Throw the cowries", "Tap the button, or hold it to shake and let go to throw. Count the shells that land mouth up."],
 	["#table", ""],
-	["Getting in", "Only a %ENTRY% brings a piece in. It lands on the crossed square beside your START."],
+	["Getting in", "Only a %ENTRY% brings a piece in, one piece for each throw. It lands on the crossed square beside your START."],
 	["The way round", "Follow the arrows: round the outside, then inwards the other way to HOME. Press any piece to light up its whole way. HOME needs the exact throw."],
-	["Capturing", "Land on a rival to send them back to START, and throw again. You must capture at least once before you may go inside. Until then your pieces go round again."],
+	["Capturing", "Land on a rival to send them back to START, and throw again. If two are standing there, both go back. You must capture at least once before you may go inside. Until then your pieces go round again."],
+	["Throw again", "A 4, an 8 or a capture gives you another throw."],
 	["Three in a row", "A third 4 or 8 in a row loses the turn, and the moves from all three throws are taken back."],
-	["Safe places", "Nobody can be captured on a crossed square. Two of your pieces together on any square are safe too."],
+	["Safe places", "Nobody can be captured on a crossed square."],
 	["Two boards, one set of rules", "5 × 5 is the quick game, 7 × 7 the long one. The rules are the same on both."],
 	["One game, many names", "The same game is loved all over India: Chowka Bara, Ashta Chamma, Katte Mane, Changa Po, Thaayam and more."],
 ]

@@ -145,11 +145,6 @@ func target(s: int, piece: int, value: int) -> int:
 		to -= outer_end  # not allowed inside yet: go round again
 	if to > home:
 		return -1  # HOME needs the exact throw
-	var c := cell(s, to)
-	if not is_safe(c):
-		for o in seats:
-			if o != s and pieces_on(o, c).size() >= 2:
-				return -1  # a pair cannot be captured
 	return to
 
 
@@ -256,20 +251,17 @@ func _judge(s: int, m: Dictionary) -> float:
 		v += 16.0
 	if m.to < m.from:
 		v -= 6.0  # another lap
-	v += _danger(s, m.from, m.piece) - _danger(s, m.to, m.piece)
+	v += _danger(s, m.from) - _danger(s, m.to)
 	if is_safe(cell(s, m.to)) and m.to != home:
 		v += 5.0
 	return v + m.to * 0.08
 
 
 ## How much would be lost, times the chance that some rival's next throw lands here.
-func _danger(s: int, step: int, piece: int) -> float:
+func _danger(s: int, step: int) -> float:
 	if step == 0 or step == home or is_safe(cell(s, step)):
 		return 0.0
 	var c := cell(s, step)
-	for q in pieces_on(s, c):
-		if q != piece:
-			return 0.0  # a pair is safe
 	var chance := 0.0
 	var odds := {1: 0.25, 2: 0.375, 3: 0.25, 4: 0.0625, 8: 0.0625}
 	for o in seats:
