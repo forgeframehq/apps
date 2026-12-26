@@ -8,6 +8,7 @@ var taps := 0
 var throws := 0
 var hits := 0
 var bad := 0
+var busts := 0
 var film := ""
 var _n := 0
 var _last := 0.0
@@ -40,7 +41,10 @@ func _ready() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		await _play()
-	print("PLAY ", a, " taps ", taps, " captures ", hits, " ", "OK" if bad == 0 else "%d PROBLEMS" % bad)
+	if busts == 0 and not main._setup_cpu and throws >= 40:
+		bad += 1
+		printerr("Three big throws in a row did not lose the turn")
+	print("PLAY ", a, " lost turns ", busts, " taps ", taps, " captures ", hits, " ", "OK" if bad == 0 else "%d PROBLEMS" % bad)
 	Prefs.clear_game()
 	get_tree().quit(1 if bad else 0)
 
@@ -50,6 +54,7 @@ func _play() -> void:
 	var idle := 0
 	var restarted := false
 	var before := ""
+	var lost := false
 	while g.rules.winner < 0:
 		await get_tree().process_frame
 		_snap()
@@ -61,6 +66,11 @@ func _play() -> void:
 		if str(g.rules.pos) != before:
 			before = str(g.rules.pos)
 			idle = 0
+		if g._status.text.begins_with("Three in a row"):
+			busts += int(not lost)
+			lost = true
+		else:
+			lost = false
 		if g._armed:
 			idle = 0
 			_check(g)
@@ -78,6 +88,8 @@ func _play() -> void:
 					printerr("RESUME changed ", was, " to ", g.rules.pos)
 				continue
 			throws += 1
+			if throws == 40:
+				g.rules.rng.seed = _lucky(g.rules)     # the next turn throws three 4s or 8s in a row
 			await _tap(g._button.get_global_rect().get_center(), 1 if throws % 3 else 25)
 		elif g._board._options.size() > 1 and not g.player(g.rules.seat()).cpu:
 			for i in 6:
@@ -94,6 +106,19 @@ func _play() -> void:
 	for i in 60:
 		await get_tree().process_frame
 		_snap()
+
+
+func _lucky(r: Rules) -> int:
+	var old := r.rng
+	r.rng = RandomNumberGenerator.new()
+	var found := -1
+	while found < 0:
+		var s := randi()
+		r.rng.seed = s
+		if range(3).all(func(_i): return Rules.throws_again(Rules.value_of(r.throw_shells()))):
+			found = s
+	r.rng = old
+	return found
 
 
 func _check(g: GameScreen) -> void:

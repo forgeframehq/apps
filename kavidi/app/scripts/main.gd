@@ -12,6 +12,7 @@ const RULES := [
 	["Getting in", "A piece comes in on a 1, 4 or 8. It lands on the crossed square beside your START."],
 	["The way round", "Go round the outside, then step in at the corner cross and wind inwards to HOME. HOME needs the exact throw."],
 	["Capturing", "Land on a rival to send them back to START, and throw again. You must capture at least once before you may go inside. Until then your pieces go round again."],
+	["Three in a row", "A third 4 or 8 in a row loses the turn, and the moves from all three throws are taken back."],
 	["Safe places", "Nobody can be captured on a crossed square. Two of your pieces together on any square are safe too."],
 	["One game, many names", "The same game is loved all over India: Chowka Bhara, Ashta Chamma, Daayam, Pachisi and more, and every home has its own rules. You can change a few in Settings."],
 ]

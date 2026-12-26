@@ -76,6 +76,19 @@ func cases() -> void:
 	check(r.moves(0, 3).is_empty(), "overshoot is not a move")
 	ev = r.play(r.moves(0, 2)[0], 2)
 	check(ev.won and r.winner == 0, "last piece home wins")
+	# three 4s or 8s in a row: the run is taken back, captures too, even across a save
+	r = Rules.new(2)
+	r.pos[0] = [1, 0, 0, 0]
+	r.pos[2] = [17, 0, 0, 0]
+	check(not r.busts(4), "first 4 stands")
+	r.play(r.moves(0, 4)[0], 4)
+	check(r.pos[0][0] == 5 and r.pos[2][0] == 0 and r.captured_once[0], "4 captures")
+	r = Rules.from_save(JSON.parse_string(JSON.stringify(r.to_save())))
+	check(not r.busts(8), "second stands")
+	r.play(r.moves(0, 8)[0], 8)
+	check(r.busts(4), "third loses the turn")
+	check(r.pos[0] == [1, 0, 0, 0] and r.pos[2] == [17, 0, 0, 0] and not r.captured_once[0], "all three undone")
+	check(not r.busts(4) and not r.busts(4) and not r.busts(1) and not r.busts(4), "a small throw breaks the run")
 
 
 func sample(n: int, count: int, gate: bool, easy: bool, games: int) -> void:
@@ -92,6 +105,10 @@ func sample(n: int, count: int, gate: bool, easy: bool, games: int) -> void:
 		while r.winner < 0 and throws < 6000:
 			throws += 1
 			var v := Rules.value_of(r.throw_shells())
+			if r.busts(v):
+				_sane(r)
+				r.next_turn()
+				continue
 			var opts := r.moves(r.seat(), v)
 			var again := Rules.throws_again(v)
 			if opts.size():

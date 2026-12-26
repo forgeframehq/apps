@@ -13,7 +13,7 @@ A cowrie board race for Android: throw four shells, bring pieces in from START, 
 ## Rules used
 
 Mouths up 1, 2, 3 = move that many; 4 = move 4; none = move 8. 4, 8 and a capture give another throw. A piece comes in on
-1, 4 or 8. Crossed squares are safe, and so is a pair. A side must capture once before it may go inside (house rule, can be
+1, 4 or 8. A third 4 or 8 in a row loses the turn and undoes all three. Crossed squares are safe, and so is a pair. A side must capture once before it may go inside (house rule, can be
 switched off). HOME needs the exact throw.
 
 ## Checks

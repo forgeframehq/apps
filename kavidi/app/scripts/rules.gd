@@ -25,6 +25,8 @@ var captured_once := {}  # seat -> bool, needed before the middle ring when `gat
 var turn := 0            # index into seats
 var gate := true         # a player must capture once before going inside
 var easy_entry := false  # true: any throw brings a piece in; false: only 1, 4 or 8
+var big_run := 0         # 4s and 8s thrown in a row this turn
+var _before := {}        # places and captures before that run began
 var winner := -1
 var rng := RandomNumberGenerator.new()
 
@@ -94,6 +96,23 @@ static func throws_again(value: int) -> bool:
 	return value == 4 or value == 8
 
 
+## Call once for every throw, before moving. The third 4 or 8 in a row loses the turn: everything that
+## run brought is taken back, and this returns true.
+func busts(value: int) -> bool:
+	if not throws_again(value):
+		big_run = 0
+		return false
+	if big_run == 0:
+		_before = {"pos": pos.duplicate(true), "caps": captured_once.duplicate()}
+	big_run += 1
+	if big_run < 3:
+		return false
+	pos = _before.pos.duplicate(true)
+	captured_once = _before.caps.duplicate()
+	big_run = 0
+	return true
+
+
 func seat() -> int:
 	return seats[turn]
 
@@ -157,6 +176,7 @@ func play(move: Dictionary, value: int) -> Dictionary:
 
 func next_turn() -> void:
 	turn = (turn + 1) % seats.size()
+	big_run = 0
 
 
 ## The steps a piece hops through, ending on `to`.
@@ -255,12 +275,17 @@ func _danger(s: int, step: int, piece: int) -> float:
 # --- saving --------------------------------------------------------------
 
 func to_save() -> Dictionary:
-	var places := []
-	var caps := []
-	for s in seats:
-		places.append(pos[s].duplicate())
-		caps.append(captured_once[s])
-	return {"places": places, "caps": caps, "turn": turn, "gate": gate, "easy": easy_entry}
+	var d := _table(pos, captured_once)
+	d.merge({"turn": turn, "gate": gate, "easy": easy_entry})
+	if big_run > 0:
+		var b := _table(_before.pos, _before.caps)
+		b.turn = turn
+		d.merge({"run": big_run, "before": b})
+	return d
+
+
+func _table(where: Dictionary, caps: Dictionary) -> Dictionary:
+	return {"places": seats.map(func(s): return where[s].duplicate()), "caps": seats.map(func(s): return caps[s])}
 
 
 static func valid_save(d) -> bool:
@@ -288,4 +313,9 @@ static func from_save(d: Dictionary) -> Rules:
 	r.turn = int(d.turn)
 	r.gate = bool(d.get("gate", true))
 	r.easy_entry = bool(d.get("easy", false))
+	var b = d.get("before")
+	if valid_save(b) and b.places.size() == d.places.size() and b.places[0].size() == d.places[0].size():
+		var old := from_save(b)
+		r._before = {"pos": old.pos, "caps": old.captured_once}
+		r.big_run = clampi(int(d.get("run", 0)), 1, 2)
 	return r

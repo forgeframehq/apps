@@ -175,8 +175,12 @@ func _throw_and_move(s: int) -> bool:
 		_say("Rolling...")
 	var value := Rules.value_of(faces)
 	var golden := Rules.throws_again(value)
-	await _shells.roll(golden)
+	var bust := rules.busts(value)
+	await _shells.roll(golden and not bust)
 	if not is_inside_tree(): return false
+	if bust:
+		await _lose_turn(value, p)
+		return false
 
 	var opts := rules.moves(s, value)
 	_show_result(value, opts)
@@ -218,6 +222,21 @@ func _throw_and_move(s: int) -> bool:
 		_say("No capture yet: one more lap")
 		await _wait(0.9)
 	return ev.again
+
+
+## The third 4 or 8 in a row: the pieces go back to where they stood before the three throws.
+func _lose_turn(value: int, p: Dictionary) -> void:
+	_show_result(value, [])
+	_result_note.text = ""
+	_say("Three in a row: turn lost")
+	Sfx.play("nope")
+	Prefs.buzz(120, 0.8)
+	await _wait(0.6)
+	if not is_inside_tree(): return
+	_board.arrange()
+	for k in _chips:
+		_chips[k].refresh()
+	await _shout("Turn lost", "Three big throws in a row", UI.SEAT_COLORS[p.seat])
 
 
 func _wait(sec: float) -> void:
