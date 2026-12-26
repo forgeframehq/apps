@@ -5,33 +5,38 @@ extends RefCounted
 ##
 ## Seats run anticlockwise, the way the pieces travel: 0 bottom, 1 right, 2 top, 3 left.
 ## A piece's place is a step count along its own path:
-##   0 START, 1..24 outer ring, 25..40 middle ring, 41..48 inner ring, 49 HOME.
+##   0 START, then the outer ring, then inwards ring by ring the other way, and last HOME.
+##   7 x 7: 1..24 outer, 25..40 middle, 41..48 inner, 49 HOME.  5 x 5: 1..16 outer, 17..24 inner, 25 HOME.
 ## Step 1 is the crossed square next to that seat's START.
 
-const OUTER_END := 24
-const HOME := 49
 const SEATS_FOR := {2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3]}
 ## mouths up -> squares to move
 const VALUE := [8, 1, 2, 3, 4]
-const CROSSES: Array[Vector2i] = [Vector2i(3, 6), Vector2i(6, 3), Vector2i(3, 0), Vector2i(0, 3),
-	Vector2i(1, 1), Vector2i(5, 1), Vector2i(1, 5), Vector2i(5, 5)]
+## throws that bring a piece in
+const ENTRY := [4, 8]
 
-static var _path: Array[Vector2i] = []
+static var _paths := {}
 
+var size := 7            # squares along a side, 7 or 5
+var mid := 3             # HOME's column and row
+var outer_end := 24      # last step of the outer ring
+var home := 49           # last step
 var seats: Array = []
-var pieces := 4          # each; 2 makes a quick game
+var pieces := 4          # each
 var pos := {}            # seat -> [one step count per piece]
-var captured_once := {}  # seat -> bool, needed before the middle ring when `gate` is on
+var captured_once := {}  # seat -> bool, needed before going inside
 var turn := 0            # index into seats
-var gate := true         # a player must capture once before going inside
-var easy_entry := false  # true: any throw brings a piece in; false: only 1, 4 or 8
 var big_run := 0         # 4s and 8s thrown in a row this turn
 var _before := {}        # places and captures before that run began
 var winner := -1
 var rng := RandomNumberGenerator.new()
 
 
-func _init(player_count := 2, piece_count := 4) -> void:
+func _init(player_count := 2, board_size := 7, piece_count := 4) -> void:
+	size = board_size
+	mid = size / 2
+	outer_end = 4 * (size - 1)
+	home = size * size
 	pieces = piece_count
 	rng.randomize()
 	seats = SEATS_FOR[player_count].duplicate()
@@ -44,38 +49,42 @@ func _init(player_count := 2, piece_count := 4) -> void:
 
 # --- board ---------------------------------------------------------------
 
-## Squares seat 0 visits, from step 1 to HOME. Columns and rows are 0..6 from the top left.
-static func path() -> Array[Vector2i]:
-	if _path.is_empty():
-		# outer ring anticlockwise from the middle of the bottom edge
-		for x in range(3, 7): _path.append(Vector2i(x, 6))
-		for y in range(5, -1, -1): _path.append(Vector2i(6, y))
-		for x in range(5, -1, -1): _path.append(Vector2i(x, 0))
-		for y in range(1, 7): _path.append(Vector2i(0, y))
-		for x in range(1, 3): _path.append(Vector2i(x, 6))
-		# diagonal step inside, then clockwise
-		for y in range(5, 0, -1): _path.append(Vector2i(1, y))
-		for x in range(2, 6): _path.append(Vector2i(x, 1))
-		for y in range(2, 6): _path.append(Vector2i(5, y))
-		for x in range(4, 1, -1): _path.append(Vector2i(x, 5))
-		for y in range(4, 1, -1): _path.append(Vector2i(2, y))
-		for x in range(3, 5): _path.append(Vector2i(x, 2))
-		for y in range(3, 5): _path.append(Vector2i(4, y))
-		_path.append(Vector2i(3, 4))
-		_path.append(Vector2i(3, 3))
-	return _path
+## Squares seat 0 visits, from step 1 to HOME. Columns and rows count from the top left.
+static func path(n := 7) -> Array[Vector2i]:
+	if _paths.has(n):
+		return _paths[n]
+	var out: Array[Vector2i] = []
+	var m := n / 2
+	# outer ring anticlockwise from the middle of the bottom edge
+	for x in range(m, n): out.append(Vector2i(x, n - 1))
+	for y in range(n - 2, -1, -1): out.append(Vector2i(n - 1, y))
+	for x in range(n - 2, -1, -1): out.append(Vector2i(x, 0))
+	for y in range(1, n): out.append(Vector2i(0, y))
+	for x in range(1, m): out.append(Vector2i(x, n - 1))
+	# then each ring inside it clockwise, starting from its bottom left corner
+	for r in range(1, m):
+		var hi := n - 1 - r
+		for y in range(hi, r - 1, -1): out.append(Vector2i(r, y))
+		for x in range(r + 1, hi + 1): out.append(Vector2i(x, r))
+		for y in range(r + 1, hi + 1): out.append(Vector2i(hi, y))
+		for x in range(hi - 1, r, -1): out.append(Vector2i(x, hi))
+	out.append(Vector2i(m, m))
+	_paths[n] = out
+	return out
 
 
-## The square a seat's piece stands on. START lies just outside the 7 x 7 board.
-static func cell(seat: int, step: int) -> Vector2i:
-	var c: Vector2i = Vector2i(3, 7) if step == 0 else path()[step - 1]
-	for i in seat:
-		c = Vector2i(c.y, 6 - c.x)
+## The square a seat's piece stands on. START lies just outside the board.
+func cell(seat_: int, step: int) -> Vector2i:
+	var c: Vector2i = Vector2i(mid, size) if step == 0 else path(size)[step - 1]
+	for i in seat_:
+		c = Vector2i(c.y, size - 1 - c.x)
 	return c
 
 
-static func is_safe(c: Vector2i) -> bool:
-	return c == Vector2i(3, 3) or c in CROSSES
+## HOME, the four entry squares, and on the big board the four crosses inside.
+func is_safe(c: Vector2i) -> bool:
+	var d := (c - Vector2i(mid, mid)).abs()
+	return d == Vector2i.ZERO or (mini(d.x, d.y) == 0 and maxi(d.x, d.y) == mid) or (size == 7 and d == Vector2i(2, 2))
 
 
 # --- throwing and moving -------------------------------------------------
@@ -90,6 +99,11 @@ func throw_shells() -> Array[bool]:
 
 static func value_of(shells: Array[bool]) -> int:
 	return VALUE[shells.count(true)]
+
+
+## "1" or "4 or 8", for the words on the screen
+static func entry_words() -> String:
+	return " or ".join(ENTRY.map(func(v): return str(v)))
 
 
 static func throws_again(value: int) -> bool:
@@ -121,16 +135,15 @@ func seat() -> int:
 func target(s: int, piece: int, value: int) -> int:
 	var from: int = pos[s][piece]
 	var to := from + value
-	if from == HOME:
+	if from == home:
 		return -1
 	if from == 0:
-		if not easy_entry:
-			if value == 2 or value == 3:
-				return -1
-			to = 1
-	elif from <= OUTER_END and to > OUTER_END and gate and not captured_once[s]:
-		to -= OUTER_END  # not allowed inside yet: go round again
-	if to > HOME:
+		if not value in ENTRY:
+			return -1
+		to = 1
+	elif from <= outer_end and to > outer_end and not captured_once[s]:
+		to -= outer_end  # not allowed inside yet: go round again
+	if to > home:
 		return -1  # HOME needs the exact throw
 	var c := cell(s, to)
 	if not is_safe(c):
@@ -166,10 +179,10 @@ func play(move: Dictionary, value: int) -> Dictionary:
 	for h in move.hits:
 		pos[h[0]][h[1]] = 0
 		captured_once[s] = true
-	if pos[s].count(HOME) == pieces:
+	if pos[s].count(home) == pieces:
 		winner = s
 	var ev := move.duplicate()
-	ev.merge({"seat": s, "steps": steps_between(move.from, move.to), "home": move.to == HOME,
+	ev.merge({"seat": s, "steps": steps_between(move.from, move.to), "home": move.to == home,
 		"won": winner == s, "again": winner < 0 and (throws_again(value) or not move.hits.is_empty())})
 	return ev
 
@@ -186,7 +199,7 @@ func steps_between(from: int, to: int) -> Array[int]:
 		return [1]
 	var i := from
 	while i != to:
-		i = 1 if i == OUTER_END and to < from else i + 1
+		i = 1 if i == outer_end and to < from else i + 1
 		out.append(i)
 	return out
 
@@ -200,7 +213,7 @@ func pieces_on(s: int, c: Vector2i) -> Array[int]:
 
 
 func home_count(s: int) -> int:
-	return pos[s].count(HOME)
+	return pos[s].count(home)
 
 
 func _hits(s: int, to: int) -> Array:
@@ -235,23 +248,23 @@ func _judge(s: int, m: Dictionary) -> float:
 	var v := 0.0
 	for h in m.hits:
 		v += 30.0 + pos[h[0]][h[1]] * 0.6
-		if gate and not captured_once[s]:
+		if not captured_once[s]:
 			v += 25.0
-	if m.to == HOME:
+	if m.to == home:
 		v += 28.0
 	if m.from == 0:
 		v += 16.0
 	if m.to < m.from:
 		v -= 6.0  # another lap
 	v += _danger(s, m.from, m.piece) - _danger(s, m.to, m.piece)
-	if is_safe(cell(s, m.to)) and m.to != HOME:
+	if is_safe(cell(s, m.to)) and m.to != home:
 		v += 5.0
 	return v + m.to * 0.08
 
 
 ## How much would be lost, times the chance that some rival's next throw lands here.
 func _danger(s: int, step: int, piece: int) -> float:
-	if step == 0 or step == HOME or is_safe(cell(s, step)):
+	if step == 0 or step == home or is_safe(cell(s, step)):
 		return 0.0
 	var c := cell(s, step)
 	for q in pieces_on(s, c):
@@ -276,10 +289,11 @@ func _danger(s: int, step: int, piece: int) -> float:
 
 func to_save() -> Dictionary:
 	var d := _table(pos, captured_once)
-	d.merge({"turn": turn, "gate": gate, "easy": easy_entry})
+	d.merge({"turn": turn, "size": size})
 	if big_run > 0:
 		var b := _table(_before.pos, _before.caps)
 		b.turn = turn
+		b.size = size
 		d.merge({"run": big_run, "before": b})
 	return d
 
@@ -293,17 +307,20 @@ static func valid_save(d) -> bool:
 		return false
 	if not SEATS_FOR.has(d.places.size()) or d.caps.size() != d.places.size():
 		return false
+	var n := int(d.get("size", 7))
+	if n != 5 and n != 7:
+		return false
 	for row in d.places:
 		if not row is Array or row.size() != d.places[0].size() or not row.size() in [2, 4]:
 			return false
 		for st in row:
-			if not st is float and not st is int or st < 0 or st > HOME:
+			if not st is float and not st is int or st < 0 or st > n * n:
 				return false
 	return int(d.get("turn", -1)) >= 0 and int(d.turn) < d.places.size()
 
 
 static func from_save(d: Dictionary) -> Rules:
-	var r := Rules.new(d.places.size(), d.places[0].size())
+	var r := Rules.new(d.places.size(), int(d.get("size", 7)), d.places[0].size())
 	for i in r.seats.size():
 		var row := []
 		for st in d.places[i]:
@@ -311,10 +328,8 @@ static func from_save(d: Dictionary) -> Rules:
 		r.pos[r.seats[i]] = row
 		r.captured_once[r.seats[i]] = bool(d.caps[i])
 	r.turn = int(d.turn)
-	r.gate = bool(d.get("gate", true))
-	r.easy_entry = bool(d.get("easy", false))
 	var b = d.get("before")
-	if valid_save(b) and b.places.size() == d.places.size() and b.places[0].size() == d.places[0].size():
+	if valid_save(b) and int(b.get("size", 7)) == r.size and b.places.size() == d.places.size() and b.places[0].size() == d.places[0].size():
 		var old := from_save(b)
 		r._before = {"pos": old.pos, "caps": old.captured_once}
 		r.big_run = clampi(int(d.get("run", 0)), 1, 2)

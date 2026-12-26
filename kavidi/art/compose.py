@@ -62,8 +62,13 @@ for style in ("disc", "pawn", "coin"):
 SEATS = (("red", (176, 30, 26), (0, 4)), ("blue", (24, 62, 170), (4, 0)),
          ("yellow", (190, 116, 8), (0, -4)), ("green", (22, 104, 44), (-4, 0)))
 INK = {"teak": (22, 62, 28), "rosewood": (70, 24, 10), "marble": (16, 72, 50)}
-for style in ("teak", "rosewood", "marble"):
-    im = raw(f"board_{style}")
+for side, style in [(n, st) for n in (7, 5) for st in ("teak", "rosewood", "marble")]:
+    name = f"board_{style}" if side == 7 else f"board5_{style}"
+    if not os.path.exists(f"{RAW}/{name}.png"):
+        continue
+    CELL = 144 if side == 7 else 1368 / 7.5
+    big = CELL / 144
+    im = raw(name)
     im = deepen(im, 1.05, 1.05) if style == "marble" else deepen(im, 1.22, 1.32)
     mid = im.width // 2
 
@@ -73,17 +78,17 @@ for style in ("teak", "rosewood", "marble"):
         im.alpha_composite(layer, (int(x - mask.width / 2), int(y - mask.height / 2)))
 
     for _, col, (cx, cy) in SEATS:
-        x, y = mid + cx * CELL, mid + cy * CELL
-        stamp(lotus_mask(66), col, x, y - 34)
-        t = text_mask((CELL, 60), (CELL // 2, 30), "START", font("NotoSans-Bold", 38))
-        stamp(ImageChops.offset(t, 1, 2).point(lambda v: v // 3), (255, 255, 240), x, y + 22)
-        stamp(t, INK[style], x, y + 22)
-    stamp(lotus_mask(72), (84, 36, 8), mid, mid - 32)
-    stamp(text_mask((CELL, 60), (CELL // 2, 30), "HOME", font("NotoSans-Bold", 40)), (74, 28, 6), mid, mid + 28)
+        x, y = mid + cx / 4 * (side // 2 + 1) * CELL, mid + cy / 4 * (side // 2 + 1) * CELL
+        stamp(lotus_mask(round(66 * big)), col, x, y - 34 * big)
+        t = text_mask((round(CELL), 90), (round(CELL) // 2, 45), "START", font("NotoSans-Bold", round(38 * big)))
+        stamp(ImageChops.offset(t, 1, 2).point(lambda v: v // 3), (255, 255, 240), x, y + 22 * big)
+        stamp(t, INK[style], x, y + 22 * big)
+    stamp(lotus_mask(round(72 * big)), (84, 36, 8), mid, mid - 32 * big)
+    stamp(text_mask((round(CELL), 90), (round(CELL) // 2, 45), "HOME", font("NotoSans-Bold", round(40 * big))), (74, 28, 6), mid, mid + 28 * big)
     # gold corners on the carved frame
     cor = gild(Image.open("art/corner_board.png"))
     cor = cor.resize((round(cor.width * CELL / 300), round(cor.height * CELL / 300)), Image.LANCZOS)
-    edge = round(3.97 * CELL)
+    edge = round((side / 2 + 0.47) * CELL)
     at = (mid - edge + 6, mid + edge - cor.height - 4)
     flipx, flipy = Image.FLIP_LEFT_RIGHT, Image.FLIP_TOP_BOTTOM
     right, up = im.width - cor.width - at[0], im.height - cor.height - at[1]
@@ -95,8 +100,8 @@ for style in ("teak", "rosewood", "marble"):
     pad = Image.new("RGBA", im.size, (0, 0, 0, 0))
     pad.alpha_composite(shadow(im.getchannel("A"), 13, (6, 14), 0.62))
     pad.alpha_composite(im)
-    pad.save(f"{OUT}/board_{style}.png")
-    pad.resize((400, 400), Image.LANCZOS).save(f"{OUT}/thumb_{style}.png")
+    pad.save(f"{OUT}/{name}.png")
+    pad.resize((400, 400), Image.LANCZOS).save(f"{OUT}/{name.replace("board", "thumb")}.png")
 
 # HOME lettering for the title scene's 3D board, dark ink on transparent
 h = Image.new("RGBA", (512, 512), (0, 0, 0, 0))

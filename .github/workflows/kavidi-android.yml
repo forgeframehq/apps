@@ -72,7 +72,7 @@ jobs:
         run: |
           set -o pipefail
           timeout 300 godot --headless --path . -s tests/test_rules.gd -- 4 2>&1 | tee test.log
-          timeout 300 godot --headless --fixed-fps 30 --path . res://tests/play.tscn -- --nosplash 4 2 1 2>&1 | tee -a test.log
+          timeout 300 godot --headless --fixed-fps 30 --path . res://tests/play.tscn -- --nosplash 4 5 1 2>&1 | tee -a test.log
           # (no script errors either)
           grep -q "RULES OK" test.log && grep -q "^PLAY.* OK" test.log
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script" test.log

@@ -12,15 +12,16 @@ A cowrie board race for Android: throw four shells, bring pieces in from START, 
 
 ## Rules used
 
-Mouths up 1, 2, 3 = move that many; 4 = move 4; none = move 8. 4, 8 and a capture give another throw. A piece comes in on
-1, 4 or 8. A third 4 or 8 in a row loses the turn and undoes all three. Crossed squares are safe, and so is a pair. A side must capture once before it may go inside (house rule, can be
-switched off). HOME needs the exact throw.
+One set, the same on both boards (5 x 5 quick, 7 x 7 long). Sudhi asked for no rule switches.
+
+Mouths up 1, 2, 3 = move that many; 4 = move 4; none = move 8. 4, 8 and a capture give another throw. Only a 4
+(Chamma) or 8 (Ashta) brings a piece in, one per throw. A third 4 or 8 in a row loses the turn and undoes all three. Crossed squares are safe, and so is a pair. A side must capture once before it may go inside. HOME needs the exact throw.
 
 ## Checks
 
 ```bash
 godot --headless --path app -s tests/test_rules.gd -- 6                                   # whole games on the rules alone
-godot --headless --fixed-fps 30 --path app res://tests/play.tscn -- --nosplash 4 2 1      # a whole game by tapping the real screens
+godot --headless --fixed-fps 30 --path app res://tests/play.tscn -- --nosplash 4 5 1      # a whole game by tapping the real screens
 xvfb-run godot --path app --rendering-driver opengl3 --resolution 540x1200 res://tests/shots.tscn -- --nosplash OUT   # pictures + clipped text check
 ```
 

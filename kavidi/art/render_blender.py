@@ -1,7 +1,7 @@
 """Renders the cowries, pieces, boards and title scene with Blender's Python module.
 
     pip install bpy numpy pillow
-    python3 art/render_blender.py OUT_DIR [shell pieces board tray title]
+    python3 art/render_blender.py OUT_DIR [shell pieces board board5 tray title]
 
 art/compose.py turns the raw renders into the game's files. "title" needs the finished
 lettering, so run it after compose.py (see art/make_art.sh).
@@ -16,7 +16,7 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.abspath(sys.argv[1])
-WHAT = sys.argv[2:] or ["shell", "pieces", "board", "tray"]
+WHAT = sys.argv[2:] or ["shell", "pieces", "board", "board5", "tray"]
 os.makedirs(OUT, exist_ok=True)
 
 COLORS = {
@@ -333,7 +333,12 @@ BOARDS = {
                ((0.46, 0.68, 0.55), (0.70, 0.84, 0.74)), "marble"),
 }
 STARTS = ((0, -4), (4, 0), (0, 4), (-4, 0))
-CROSSES = {(0, -3), (3, 0), (0, 3), (-3, 0), (2, 2), (-2, 2), (2, -2), (-2, -2)}
+
+
+def crosses(m):
+    """Safe squares, m squares out from HOME: the middle of each side, and on the big board four inside too."""
+    out = {(0, -m), (m, 0), (0, m), (-m, 0)}
+    return out | {(2, 2), (-2, 2), (2, -2), (-2, -2)} if m == 3 else out
 
 
 def carved(name, a, b, kind):
@@ -378,18 +383,20 @@ def slab(x, y, z, sx, sy, sz, mat, radius, lip=0.05):
     return o
 
 
-def board(style):
-    """7 x 7 squares of one unit in a carved frame, plus the four START squares."""
+def board(style, n=7):
+    """n x n squares (7 or 5) of one unit in a carved frame, plus the four START squares."""
+    m = n // 2
+    starts = [(x // 4 * (m + 1), y // 4 * (m + 1)) for x, y in ((0, -4), (4, 0), (0, 4), (-4, 0))]
     (fa, fb, fk), outer, inner, cross, start, kind = BOARDS[style]
     frame = carved("frame", fa, fb, fk)
     bed = material("bed", tuple(c * 0.45 for c in fb) if fk == "wood" else (0.30, 0.31, 0.31), 0.6)
     mats = {k: textured(k, kind, *c, 0.55 if kind == "paper" else 0.32, 0 if kind == "paper" else 0.5, 0.06)
             for k, c in (("outer", outer), ("inner", inner), ("cross", cross), ("start", start))}
     bone = material("bone", (0.86, 0.76, 0.52), 0.35, 0, 0.4) if style != "rosewood" else brass(0.34)
-    slab(0, 0, 0.04, 7.94, 7.94, 0.42, frame, 0.32, 0.07)
-    slab(0, 0, 0.09, 7.62, 7.62, 0.38, frame, 0.20, 0.04)       # inner step of the frame
-    box(0, 0, 0.12, 7.06, 7.06, 0.34, bed, 0.02)
-    for x, y in STARTS:
+    slab(0, 0, 0.04, n + 0.94, n + 0.94, 0.42, frame, 0.32, 0.07)
+    slab(0, 0, 0.09, n + 0.62, n + 0.62, 0.38, frame, 0.20, 0.04)       # inner step of the frame
+    box(0, 0, 0.12, n + 0.06, n + 0.06, 0.34, bed, 0.02)
+    for x, y in starts:
         slab(x, y, 0.07, 1.26, 1.26, 0.46, frame, 0.16, 0.06)
         box(x, y, 0.13, 1.03, 1.03, 0.36, bed, 0.02)
     tile, top = 0.955, 0.27
@@ -397,17 +404,17 @@ def board(style):
     def square(x, y, mat):
         slab(x, y, top, tile, tile, 0.14, mat, 0.045, 0.022)
 
-    for x in range(-3, 4):
-        for y in range(-3, 4):
+    for x in range(-m, m + 1):
+        for y in range(-m, m + 1):
             if (x, y) == (0, 0):
                 square(x, y, brass(0.42))
                 continue
-            k = "cross" if (x, y) in CROSSES else "inner" if max(abs(x), abs(y)) < 3 else "outer"
+            k = "cross" if (x, y) in crosses(m) else "inner" if max(abs(x), abs(y)) < m else "outer"
             square(x, y, mats[k])
             if k == "cross":
                 for sg in (1, -1):
                     slab(x, y, top + 0.075, 1.06, 0.052, 0.03, bone, 0.025, 0.010).rotation_euler.z = sg * math.pi / 4
-    for x, y in STARTS:
+    for x, y in starts:
         square(x, y, mats["start"])
 
 
@@ -433,14 +440,14 @@ if "pieces" in WHAT:
             make(color)
             render(f"piece_{style}_{name}.png")
 
-if "board" in WHAT:
+for n in [k for k, word in ((7, "board"), (5, "board5")) if word in WHAT]:
     for style in BOARDS:
         reset(1368, 1368, 64)
-        camera(9.5)  # 144 pixels per square, 0.25 of a square spare all round
+        camera(n + 2.5)  # 0.25 of a square spare all round; 144 pixels per square on the big board
         world((1.0, 0.95, 0.88), 0.62)
         area((-6, 7, 11), 7, 1350, (1, 0.93, 0.82))
-        board(style)
-        render(f"board_{style}.png")
+        board(style, n)
+        render(f"board_{style}.png" if n == 7 else f"board5_{style}.png")
 
 if "tray" in WHAT:
     reset(1368, 480, 96)

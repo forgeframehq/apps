@@ -154,6 +154,7 @@ func use_flat() -> void:
 		_flat.append(shade)
 	for i in 4:
 		var s := Sprite2D.new()
+		s.modulate = Color(1.14, 1.04, 0.90)
 		add_child(s)
 		_flat.append(s)
 	move_child(_sparks, -1)

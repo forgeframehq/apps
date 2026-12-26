@@ -17,7 +17,7 @@ func _ready() -> void:
 	main = load("res://main.tscn").instantiate()
 	add_child(main)
 	await _settle()
-	for n in ["title", "setup", "friends", "settings", "howto", "pause", "game", "crowd", "win"]:
+	for n in ["title", "setup", "friends", "settings", "howto", "pause", "game", "way", "game5", "way5", "crowd", "win"]:
 		if only.size() and not n in only:
 			continue
 		await call("_go_" + n)
@@ -48,8 +48,8 @@ func _go_settings() -> void: main.show_settings()
 func _go_howto() -> void: main.show_howto()
 
 
-func _game(places: Array, turn := 0) -> Rules:
-	var r := Rules.from_save({"places": places, "caps": [true, true, true, true].slice(0, places.size()), "turn": turn})
+func _game(places: Array, turn := 0, side := 7) -> Rules:
+	var r := Rules.from_save({"places": places, "caps": [true, true, true, true].slice(0, places.size()), "turn": turn, "size": side})
 	var names := ["Wwwwwwwwwwwwww", "Lakshmi", "Muhammed Ashiq", "Jo"]
 	var list := []
 	for i in places.size():
@@ -70,6 +70,35 @@ func _go_game() -> void:
 	main._screen._board.offer(0, r.moves(0, 4))
 	main._screen._show_result(4, [1])
 	await get_tree().create_timer(0.5).timeout
+
+
+## A piece being pressed, to see its way HOME.
+func _press(at: Vector2) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = true
+	e.position = at
+	main._screen._board._gui_input(e)
+	await get_tree().create_timer(0.35).timeout
+
+
+func _go_way() -> void:
+	var r := _game([[0, 0, 12, 16], [0, 3, 3, 20], [30, 44, 49, 49], [0, 8, 28, 49]])
+	r.captured_once[1] = false
+	await get_tree().create_timer(0.6).timeout
+	await _press(main._screen._board.centre(r.cell(1, 3)))
+
+
+func _go_game5() -> void:
+	_game([[0, 0, 0, 6], [0, 3, 3, 14], [18, 20, 25, 25], [0, 0, 12, 25]], 0, 5)
+	await get_tree().create_timer(0.8).timeout
+
+
+func _go_way5() -> void:
+	var r := _game([[0, 0, 0, 6], [0, 3, 3, 14], [18, 20, 25, 25], [0, 0, 12, 25]], 0, 5)
+	await get_tree().create_timer(0.6).timeout
+	main._screen._board.offer(0, r.moves(0, 4))
+	await _press(main._screen._board.centre(r.cell(0, 6)))
 
 
 ## Everybody on one crossed square, with stacks: the busiest a square can get.

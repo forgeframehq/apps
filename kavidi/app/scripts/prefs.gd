@@ -11,8 +11,8 @@ const BACKGROUNDS := {"mix": "Surprise me", "backwaters": "Backwaters", "fort": 
 var v := {
 	"board": "teak", "pieces": "disc", "background": "mix",
 	"sound": true, "vibrate": true, "quick_roll": false, "shake_phone": false,
-	"gate": true, "easy_entry": false,
-	"players_cpu": 2, "players_friends": 2, "piece_count": 2, "level": 1,
+	"board_size": 5, "arrows": true,
+	"players_cpu": 2, "players_friends": 2, "level": 1,
 	"names": ["Player 1", "Player 2", "Player 3", "Player 4"],
 }
 var _mixed := ""
@@ -28,6 +28,7 @@ func _ready() -> void:
 	if not BOARDS.has(v.board): v.board = "teak"
 	if not PIECES.has(v.pieces): v.pieces = "disc"
 	if not BACKGROUNDS.has(v.background): v.background = "mix"
+	if not v.board_size in [5, 7]: v.board_size = 5
 	next_background()
 
 

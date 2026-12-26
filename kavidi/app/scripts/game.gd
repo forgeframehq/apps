@@ -19,6 +19,7 @@ var _result: Label
 var _result_shade: TextureRect
 var _result_note: Label
 var _banner: Control
+var _hint: Control
 var _armed := false               # a person may throw now
 var _holding := false
 var _quiet := 0.0                 # seconds before the phone can be shaken again
@@ -64,6 +65,7 @@ func _build() -> void:
 	_board = BoardView.new(rules)
 	_board.position = Vector2(0, y)
 	_board.mouse_filter = MOUSE_FILTER_STOP
+	_board.peeked.connect(_on_peek)
 	add_child(_board)
 
 	# name plates sit in the notches beside START
@@ -71,8 +73,8 @@ func _build() -> void:
 		var c := Chip.new(p, rules)
 		var right: bool = p.seat in [0, 1]
 		var low: bool = p.seat in [0, 3]
-		c.size = Vector2(440, 82)
-		c.position = Vector2(1080 - 440 - 14 if right else 14, y + (1080 - 84 if low else 2))
+		c.size = Vector2(440 if rules.size == 7 else 420, 82)
+		c.position = Vector2(1080 - c.size.x - 14 if right else 14.0, y + (1080 - 84 if low else 2))
 		add_child(c)
 		_chips[p.seat] = c
 	y += 1080 + 4 + spare * 0.16
@@ -134,6 +136,40 @@ func _build() -> void:
 	add_child(_banner)
 
 
+## Whose arrows to draw: the person playing, or on a computer's turn the only person there is.
+func _guide(s: int) -> int:
+	if not player(s).cpu:
+		return s
+	for p in players:
+		if not p.cpu:
+			return p.seat
+	return -1
+
+
+## A piece is held to see its way: say what still keeps it out.
+func _on_peek(_s: int, locked: bool) -> void:
+	if not locked:
+		return
+	if is_instance_valid(_hint):
+		_hint.queue_free()
+	var box := PanelContainer.new()
+	var st := UI.flat(Color(0.10, 0.04, 0.02, 0.92), 44, 4)
+	st.set_content_margin_all(18)
+	st.content_margin_left = 40
+	st.content_margin_right = 40
+	box.add_theme_stylebox_override("panel", st)
+	box.mouse_filter = MOUSE_FILTER_IGNORE
+	box.add_child(UI.label("Capture a piece first to go inside", 38, UI.CREAM, "bold"))
+	_banner.add_child(box)
+	box.size = box.get_combined_minimum_size()
+	box.position = Vector2(540 - box.size.x / 2, _board.position.y - 112)
+	_hint = box
+	var tw := box.create_tween()
+	tw.tween_interval(1.7)
+	tw.tween_property(box, "modulate:a", 0.0, 0.3)
+	tw.tween_callback(box.queue_free)
+
+
 # --- the turn ------------------------------------------------------------
 
 func _run() -> void:
@@ -142,6 +178,7 @@ func _run() -> void:
 		var s := rules.seat()
 		for k in _chips:
 			_chips[k].set_active(k == s)
+		_board.show_track(_guide(s))
 		Prefs.save_game(to_save())
 		var more := await _throw_and_move(s)
 		if not is_inside_tree(): return
@@ -186,7 +223,7 @@ func _throw_and_move(s: int) -> bool:
 	_show_result(value, opts)
 	if opts.is_empty():
 		_say(_why_not(s, value, p))
-		await _wait(1.15)
+		await _wait(0.85)
 		return golden
 	var move := opts[0]
 	if p.cpu:
@@ -245,8 +282,8 @@ func _wait(sec: float) -> void:
 
 func _why_not(s: int, value: int, p: Dictionary) -> String:
 	var waiting: int = rules.pos[s].count(0)
-	if waiting + rules.home_count(s) == rules.pieces and waiting > 0 and not rules.easy_entry and value in [2, 3]:
-		return "1, 4 or 8 brings a piece in"
+	if waiting + rules.home_count(s) == rules.pieces and waiting > 0 and not value in Rules.ENTRY:
+		return "Only a %s brings a piece in" % Rules.entry_words()
 	return "No move this time" if p.name == "You" else "%s has no move" % p.name
 
 
@@ -268,7 +305,7 @@ func _say(t: String) -> void:
 
 func _show_result(value: int, opts: Array) -> void:
 	_result.text = str(value)
-	_result_note.text = "Throw again!" if Rules.throws_again(value) else ""
+	_result_note.text = {4: "Chamma! Throw again", 8: "Ashta! Throw again"}.get(value, "")
 	_result.scale = Vector2.ONE * 0.4
 	var tw := create_tween().set_parallel()
 	tw.tween_property(_result, "modulate:a", 1.0, 0.10)

@@ -1,6 +1,6 @@
 extends Node
 ## Plays whole games through the real screens with real taps, and checks pieces stand where the rules say.
-##   godot --headless --fixed-fps 30 --path app res://tests/play.tscn -- --nosplash PLAYERS PIECES GAMES [cpu]
+##   godot --headless --fixed-fps 30 --path app res://tests/play.tscn -- --nosplash PLAYERS BOARD GAMES [cpu]
 ## With a folder as the last word (needs a display) it also films the throws and moves into it.
 
 var main: Control
@@ -21,7 +21,7 @@ func _ready() -> void:
 	Prefs.v.quick_roll = false
 	Prefs.v.players_friends = int(a[1])
 	Prefs.v.players_cpu = int(a[1])
-	Prefs.v.piece_count = int(a[2])
+	Prefs.v.board_size = int(a[2])
 	Prefs.v.sound = false
 	if a.size() > 5:
 		film = a[5]
@@ -97,7 +97,7 @@ func _play() -> void:
 				_snap()
 			var m: Dictionary = g._board._options.pick_random()
 			hits += int(not m.hits.is_empty())
-			var c := BoardView.centre(Rules.cell(g.rules.seat(), m.to if randf() < 0.5 else m.from))
+			var c := g._board.centre(g.rules.cell(g.rules.seat(), m.to if randf() < 0.5 else m.from))
 			await _tap(g._board.get_global_transform() * c, 1)
 			for i in 3: await get_tree().process_frame
 			if not g._board._options.is_empty():
@@ -125,8 +125,8 @@ func _check(g: GameScreen) -> void:
 	for s in g.rules.seats:
 		for p in g.rules.pieces:
 			var t = g._board._tokens[s][p]
-			var want := BoardView.centre(Rules.cell(s, g.rules.pos[s][p]))
-			if t.position.distance_to(want) > BoardView.CELL * 0.5 or absf(t.scale.x - t._base) > 0.01 or t._pic.rotation != 0.0:
+			var want := g._board.centre(g.rules.cell(s, g.rules.pos[s][p]))
+			if t.position.distance_to(want) > BoardView.CELL * 0.5 or absf(t.scale.x - t._base * BoardView.K) > 0.01 or t._pic.rotation != 0.0:
 				bad += 1
 				printerr("PIECE ", s, ".", p, " at ", t.position, " wants ", want, " scale ", t.scale)
 	# the shells must show (the mouth is on the model's underside) the count that was thrown

@@ -9,12 +9,13 @@ const RULES := [
 	["Aim", "Bring all your pieces from START, round the board and into HOME in the middle. First side home wins."],
 	["Throw the cowries", "Tap the button, or hold it to shake and let go to throw. Count the shells that land mouth up."],
 	["#table", ""],
-	["Getting in", "A piece comes in on a 1, 4 or 8. It lands on the crossed square beside your START."],
-	["The way round", "Go round the outside, then step in at the corner cross and wind inwards to HOME. HOME needs the exact throw."],
+	["Getting in", "Only a %ENTRY% brings a piece in. It lands on the crossed square beside your START."],
+	["The way round", "Follow the arrows: round the outside, then inwards the other way to HOME. Press any piece to light up its whole way. HOME needs the exact throw."],
 	["Capturing", "Land on a rival to send them back to START, and throw again. You must capture at least once before you may go inside. Until then your pieces go round again."],
 	["Three in a row", "A third 4 or 8 in a row loses the turn, and the moves from all three throws are taken back."],
 	["Safe places", "Nobody can be captured on a crossed square. Two of your pieces together on any square are safe too."],
-	["One game, many names", "The same game is loved all over India: Chowka Bhara, Ashta Chamma, Daayam, Pachisi and more, and every home has its own rules. You can change a few in Settings."],
+	["Two boards, one set of rules", "5 × 5 is the quick game, 7 × 7 the long one. The rules are the same on both."],
+	["One game, many names", "The same game is loved all over India: Chowka Bara, Ashta Chamma, Katte Mane, Changa Po, Thaayam and more."],
 ]
 
 var _bg: NinePatchRect
@@ -267,6 +268,10 @@ func _section(col: VBoxContainer, title: String) -> VBoxContainer:
 
 func show_setup() -> void:
 	var col := _scroll_page("setup", "Play vs Computer" if _setup_cpu else "Play with Friends", show_title, 176)
+	var sz := _section(col, "Game")
+	sz.add_child(UI.segments([[5, "5 × 5 quick"], [7, "7 × 7 long"]], Prefs.v.board_size, func(n):
+		Prefs.put("board_size", n)
+		_refresh_page()))
 	var key := "players_cpu" if _setup_cpu else "players_friends"
 	var who := _section(col, "Players")
 	who.add_child(UI.segments([[2, "2"], [3, "3"], [4, "4"]], Prefs.v[key], func(n):
@@ -276,8 +281,6 @@ func show_setup() -> void:
 	if _setup_cpu:
 		var lv := _section(col, "Computer plays")
 		lv.add_child(UI.segments([[0, "Easy"], [1, "Clever"]], Prefs.v.level, func(n): Prefs.put("level", n)))
-	var ln := _section(col, "Game length")
-	ln.add_child(UI.segments([[2, "Quick: 2 pieces"], [4, "Full: 4 pieces"]], Prefs.v.piece_count, func(n): Prefs.put("piece_count", n)))
 	_looks(col)
 	var start := UI.pill("Start Game", true, 64)
 	start.pressed.connect(_start)
@@ -334,8 +337,7 @@ func _players() -> Array:
 
 ## Board, piece and background pickers, used in set-up and in settings.
 func _looks(col: VBoxContainer) -> void:
-	var refresh := func(): call("show_" + _name)
-	for row in [["Board", "board", Prefs.BOARDS, 3, func(k): return UI.tex("thumb_" + k), 250],
+	for row in [["Board", "board", Prefs.BOARDS, 3, func(k): return UI.tex(("thumb5_" if Prefs.v.board_size == 5 else "thumb_") + k), 250],
 			["Pieces", "pieces", Prefs.PIECES, 3, func(k): return UI.tex("piece_%s_red" % k), 170],
 			["Background", "background", Prefs.BACKGROUNDS, 4, func(k): return null if k == "mix" else UI.tex("bgthumb_%s.jpg" % k), 300]]:
 		var box := _section(col, row[0])
@@ -346,13 +348,18 @@ func _looks(col: VBoxContainer) -> void:
 		box.add_child(grid)
 		for k in row[2]:
 			grid.add_child(_card(row[2][k], row[4].call(k), Prefs.v[row[1]] == k, row[5], func():
-				var at: int = _find_scroll().scroll_vertical
 				Prefs.put(row[1], k)
-				refresh.call()
-				_find_scroll().set_deferred("scroll_vertical", at)
-				await get_tree().process_frame
-				if _find_scroll():
-					_find_scroll().scroll_vertical = at))
+				_refresh_page()))
+
+
+## Draws the page again with the new choice, scrolled where it was.
+func _refresh_page() -> void:
+	var at: int = _find_scroll().scroll_vertical
+	call("show_" + _name)
+	_find_scroll().set_deferred("scroll_vertical", at)
+	await get_tree().process_frame
+	if _find_scroll():
+		_find_scroll().scroll_vertical = at
 
 
 func _find_scroll() -> ScrollContainer:
@@ -399,11 +406,8 @@ func show_settings() -> void:
 	a.add_child(UI.toggle("Sound", "sound"))
 	a.add_child(UI.toggle("Vibration", "vibrate"))
 	a.add_child(UI.toggle("Quick roll", "quick_roll", "A shorter throw for fast games"))
+	a.add_child(UI.toggle("Arrows on the board", "arrows", "Shows which way your pieces travel"))
 	a.add_child(UI.toggle("Shake the phone to throw", "shake_phone"))
-	var r := _section(col, "House rules")
-	r.add_child(UI.toggle("Capture before going inside", "gate", "A player must capture once before their pieces may leave the outer ring"))
-	r.add_child(UI.toggle("Any throw brings a piece in", "easy_entry", "Off: only a 1, 4 or 8"))
-	r.add_child(UI.para("House rules apply from the next game.", 30, Color(UI.CREAM, 0.72)))
 	_looks(col)
 	var z := _section(col, "About")
 	z.add_child(UI.para("Kavidi, by ForgeFrame. Version %s." % ProjectSettings.get_setting("application/config/version"), 34))
@@ -437,22 +441,20 @@ func show_howto() -> void:
 				for i in 4:
 					line.add_child(UI.picture(UI.tex("shell_mouth" if i < up else "shell_back"), Vector2(92, 64)))
 				var v: int = Rules.VALUE[up]
-				var l := UI.label("Move %d%s" % [v, ", throw again" if Rules.throws_again(v) else ""], 36)
+				var l := UI.label("Move %d%s" % [v, {4: ". Chamma! Throw again", 8: ". Ashta! Throw again"}.get(v, "")], 36)
 				l.size_flags_horizontal = SIZE_EXPAND_FILL
 				l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				line.add_child(l)
 				t.add_child(line)
 			continue
-		_section(col, r[0]).add_child(UI.para(r[1], 38))
+		_section(col, r[0]).add_child(UI.para(r[1].replace("%ENTRY%", Rules.entry_words()), 38))
 
 
 # --- the game ------------------------------------------------------------
 
 func _start() -> void:
 	var list := _players()
-	var r := Rules.new(list.size(), Prefs.v.piece_count)
-	r.gate = Prefs.v.gate
-	r.easy_entry = Prefs.v.easy_entry
+	var r := Rules.new(list.size(), Prefs.v.board_size)
 	Prefs.next_background()
 	_open_game(r, list, Prefs.v.level)
 
@@ -477,9 +479,7 @@ func _open_game(r: Rules, list: Array, level: int) -> void:
 	g.level = level
 	g.left.connect(show_title)
 	g.again.connect(func():
-		var n := Rules.new(list.size(), r.pieces)
-		n.gate = Prefs.v.gate
-		n.easy_entry = Prefs.v.easy_entry
+		var n := Rules.new(list.size(), r.size)
 		Prefs.next_background()
 		_open_game(n, list, level))
 	_swap("game", g)
