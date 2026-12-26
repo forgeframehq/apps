@@ -1,0 +1,74 @@
+name: Vanta Home - Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['vanta-home/app/**', 'vanta-home/tests/**', '.github/workflows/vanta-home-android.yml']
+
+permissions:
+  contents: write  # lets the job attach the APK and the emulator's results to releases
+
+# Builds the app, uses it on an emulator, and only then puts the APK on the download link.
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Fetch the public debug signing key
+        run: |
+          cd "$RUNNER_TEMP" && npm pack expo-template-bare-minimum@52.0.79 --silent
+          tar xzf expo-template-bare-minimum-52.0.79.tgz package/android/app/debug.keystore
+          cp package/android/app/debug.keystore "$GITHUB_WORKSPACE/vanta-home/app/app/debug.keystore"
+      - name: Build
+        working-directory: vanta-home/app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          gradle assembleRelease assembleDebug assembleDebugAndroidTest --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Walk through the app on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          ram-size: 3072M
+          cores: 3
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash vanta-home/tests/run-on-emulator.sh "$RUNNER_TEMP/device"
+      # Action artifacts cannot be downloaded from a Claude session, so results go on a release.
+      - name: Publish what the emulator saw
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/device"
+          tail -80 "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/device/build-tail.txt" || true
+          echo "run ${{ github.run_number }} ${GITHUB_SHA::7}" > "$RUNNER_TEMP/device/which-run.txt"
+          gh release view vanta-home-device >/dev/null 2>&1 || gh release create vanta-home-device --target "$GITHUB_SHA" --prerelease --title "Vanta Home on the emulator" --notes "Screenshots and notes from the last on-device walk-through."
+          for a in $(gh release view vanta-home-device --json assets --jq '.assets[].name'); do gh release delete-asset vanta-home-device "$a" -y || true; done
+          gh release upload vanta-home-device "$RUNNER_TEMP/device"/* --clobber
+      - name: Attach the APK to the "vanta-home-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp vanta-home/app/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/VantaHome.apk"
+          gh release view vanta-home-latest >/dev/null 2>&1 || gh release create vanta-home-latest --target "$GITHUB_SHA" --title "Vanta Home (latest build)" --notes "Minimalist launcher for Android."
+          gh release edit vanta-home-latest --notes "Minimalist launcher for Android tablets and phones. Build ${{ github.run_number }} from ${GITHUB_SHA::7}, passed on the emulator. Download VantaHome.apk."
+          gh release upload vanta-home-latest "$RUNNER_TEMP/VantaHome.apk" --clobber
