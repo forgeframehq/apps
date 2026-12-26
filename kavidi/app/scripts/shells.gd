@@ -21,7 +21,7 @@ var _view: SubViewport
 var _cam: Camera3D
 var _nodes: Array[Node3D] = []
 var _shadows: Array[MeshInstance3D] = []
-var _mats: Array[StandardMaterial3D] = []
+var _mats: Array[ShaderMaterial] = []
 var _pose: Array[Transform3D] = []          # where each shell is now
 var _trails: Array[Line2D] = []
 var _sparks: CPUParticles2D
@@ -123,7 +123,7 @@ func _check_3d() -> void:
 				await RenderingServer.frame_post_draw
 				if not is_inside_tree(): return
 			var seen: Image = _view.get_texture().get_image()
-			if seen and not seen.is_empty() and not seen.is_invisible():
+			if seen and _looks_right(seen):
 				found = way
 				break
 		_known = found
@@ -132,6 +132,15 @@ func _check_3d() -> void:
 		use_flat()
 	elif _known != "3D":
 		_view.msaa_3d = Viewport.MSAA_DISABLED
+
+
+## The pale back of the second shell should be where the camera says it is, and pale.
+func _looks_right(im: Image) -> bool:
+	if im.is_empty():
+		return false
+	var at := _cam.unproject_position(_nodes[1].position) * Vector2(im.get_size()) / Vector2(_view.size)
+	var c := im.get_pixelv(Vector2i(at).clamp(Vector2i.ZERO, im.get_size() - Vector2i.ONE))
+	return c.a > 0.5 and c.get_luminance() > 0.2
 
 
 func use_flat() -> void:
@@ -174,30 +183,6 @@ func _apply_flat() -> void:
 
 
 func _build_scene() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_CLEAR_COLOR
-	var sky := Sky.new()
-	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color("fff0d8")
-	sm.sky_horizon_color = Color("e8a868")
-	sm.ground_bottom_color = Color("5a2a10")
-	sm.ground_horizon_color = Color("a8602c")
-	sm.sun_angle_max = 0
-	sky.sky_material = sm
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.62
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	var we := WorldEnvironment.new()
-	we.environment = env
-	_view.add_child(we)
-	for s in [[Vector3(-58, -35, 0), 0.95, Color("ffe6c0")], [Vector3(-35, 140, 0), 0.28, Color("ffc890")]]:
-		var sun := DirectionalLight3D.new()
-		sun.rotation_degrees = s[0]
-		sun.light_energy = s[1]
-		sun.light_color = s[2]
-		_view.add_child(sun)
-
 	# the view's centre is above the tray's centre, so aim that far up the floor plane
 	var per_unit := TRAY.x / UNITS_WIDE
 	var up := (size.y / 2 - (SKY + TRAY.y * 0.5)) / per_unit / cos(deg_to_rad(TILT))
@@ -216,12 +201,10 @@ func _build_scene() -> void:
 	blob.size = Vector2(2.9, 2.1)
 	blob.orientation = PlaneMesh.FACE_Y
 	for i in 4:
-		var m := StandardMaterial3D.new()
-		m.albedo_texture = skin
-		m.roughness = 1.0
-		m.roughness_texture = dull
-		m.metallic_specular = 0.6
-		m.emission = Color("ffb020")
+		var m := ShaderMaterial.new()
+		m.shader = load("res://scripts/shell.gdshader")
+		m.set_shader_parameter("skin", skin)
+		m.set_shader_parameter("dull", dull)
 		var n := MeshInstance3D.new()
 		n.mesh = mesh
 		n.material_override = m
@@ -350,12 +333,10 @@ func _go_gold() -> void:
 	_sparks.restart()
 	_glow_to(0.85)
 	for m in _mats:
-		m.emission_enabled = true
-		m.emission_energy_multiplier = 0.0
 		var tw := create_tween()
-		tw.tween_property(m, "emission_energy_multiplier", 0.85, 0.15)
-		tw.tween_property(m, "emission_energy_multiplier", 0.0, 1.1)
-		tw.tween_callback(func(): m.emission_enabled = false)
+		var flash := func(a: float): m.set_shader_parameter("gold", a)
+		tw.tween_method(flash, 0.0, 0.55, 0.15)
+		tw.tween_method(flash, 0.55, 0.0, 1.1)
 	for i in range(4, _flat.size()):
 		_flat[i].self_modulate = Color(1.7, 1.35, 0.7)
 		create_tween().tween_property(_flat[i], "self_modulate", Color.WHITE, 1.2)
