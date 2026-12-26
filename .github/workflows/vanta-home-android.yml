@@ -63,6 +63,7 @@ jobs:
           echo "run ${{ github.run_number }} ${GITHUB_SHA::7}" > "$RUNNER_TEMP/device/which-run.txt"
           gh release view vanta-home-device >/dev/null 2>&1 || gh release create vanta-home-device --target "$GITHUB_SHA" --prerelease --title "Vanta Home on the emulator" --notes "Screenshots and notes from the last on-device walk-through."
           for a in $(gh release view vanta-home-device --json assets --jq '.assets[].name'); do gh release delete-asset vanta-home-device "$a" -y || true; done
+          find "$RUNNER_TEMP/device" -type f -empty -delete  # one empty file makes the whole upload fail
           gh release upload vanta-home-device "$RUNNER_TEMP/device"/* --clobber
       - name: Attach the APK to the "vanta-home-latest" release
         env:

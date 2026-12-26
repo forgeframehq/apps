@@ -729,6 +729,10 @@ public class HomeActivity extends Activity {
     // ------------------------------------------------------------------ being the home app
 
     private boolean isHomeApp() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) return roles.isRoleHeld(RoleManager.ROLE_HOME);
+        }
         ResolveInfo r = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
                 android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
         return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
