@@ -17,6 +17,8 @@ One set, the same on both boards (5 x 5 quick, 7 x 7 long). Sudhi asked for no r
 Mouths up 1, 2, 3 = move that many; 4 = move 4; none = move 8. 4, 8 and a capture give another throw. Only a 4
 (Chamma) or 8 (Ashta) brings a piece in, one per throw. A third 4 or 8 in a row loses the turn and undoes all three. Crossed squares are safe; nothing else is, and landing on two rivals sends both back. A side must capture once before it may go inside. HOME needs the exact throw.
 
+Classic is 4 pieces each, Blitz 2, on either board with the same rules. Each player picks one of six colours (taking a used one swaps); pieces, START square and arrows follow it.
+
 ## Checks
 
 ```bash

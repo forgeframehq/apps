@@ -252,9 +252,9 @@ func _throw_and_move(s: int) -> bool:
 	if ev.won:
 		return false
 	if not ev.hits.is_empty():
-		await _shout("Captured!", "%s throws again" % p.name if p.name != "You" else "Throw again", UI.SEAT_COLORS[ev.hits[0][0]])
+		await _shout("Captured!", "%s throws again" % p.name if p.name != "You" else "Throw again", UI.seat_color(ev.hits[0][0]))
 	elif ev.home:
-		await _shout("Home!", "%d of %d" % [rules.home_count(s), rules.pieces], UI.SEAT_COLORS[s])
+		await _shout("Home!", "%d of %d" % [rules.home_count(s), rules.pieces], UI.seat_color(s))
 	elif ev.to < ev.from:
 		_say("No capture yet: one more lap")
 		await _wait(0.9)
@@ -273,7 +273,7 @@ func _lose_turn(value: int, p: Dictionary) -> void:
 	_board.arrange()
 	for k in _chips:
 		_chips[k].refresh()
-	await _shout("Turn lost", "Three big throws in a row", UI.SEAT_COLORS[p.seat])
+	await _shout("Turn lost", "Three big throws in a row", UI.seat_color(p.seat))
 
 
 func _wait(sec: float) -> void:
@@ -487,7 +487,7 @@ class Chip extends Control:
 			queue_redraw()
 
 	func _draw() -> void:
-		var col: Color = UI.SEAT_COLORS[_p.seat]
+		var col: Color = UI.seat_color(_p.seat)
 		var r := Rect2(Vector2(8, 5), size - Vector2(16, 10))
 		if _on:
 			var beat := 0.5 + 0.5 * sin(_t * 4.5)

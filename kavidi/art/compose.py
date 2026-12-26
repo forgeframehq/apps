@@ -55,13 +55,35 @@ if sys.argv[2:] == ["title"]:
 
 # --- pieces: all one width, so the game can swap styles freely
 for style in ("disc", "pawn", "coin"):
-    for color in ("red", "blue", "yellow", "green"):
+    for color in ("red", "blue", "yellow", "green", "purple", "black"):
         deepen(raw(f"piece_{style}_{color}"), 1.22, 1.12).save(f"{OUT}/piece_{style}_{color}.png")
 
-# --- boards: START / HOME lettering and the lotus of each seat's colour
-SEATS = (("red", (176, 30, 26), (0, 4)), ("blue", (24, 62, 170), (4, 0)),
-         ("yellow", (190, 116, 8), (0, -4)), ("green", (22, 104, 44), (-4, 0)))
-INK = {"teak": (22, 62, 28), "rosewood": (70, 24, 10), "marble": (16, 72, 50)}
+# --- START squares: a grey tile per board that the game tints with the player's colour, and the lettering on it
+def start_tile(style):
+    at = 684 + 4 * 144 - 72
+    t = deepen(raw(f"board_{style}"), 1, 1.2).crop((612, at, 756, at + 144)).convert("L")
+    v = np.asarray(t).astype(np.float32)
+    v = np.clip(1 + (v / np.median(v[20:-20, 20:-20]) - 1) * 1.5, 0.35, 1.25) / 1.25 * 255
+    edge = Image.new("L", (576, 576), 0)
+    ImageDraw.Draw(edge).rounded_rectangle((14, 14, 561, 561), 26, fill=255)
+    return Image.merge("LA", (Image.fromarray(v.astype(np.uint8)), edge.resize((144, 144), Image.LANCZOS))).convert("RGBA")
+
+
+def start_mark():
+    m = Image.new("L", (288, 288), 0)
+    m.paste(lotus_mask(132), (78, 10))
+    m = ImageChops.lighter(m, text_mask(m.size, (144, 188), "START", font("NotoSans-Bold", 76)))
+    out = shadow(m, 5, (0, 4), 0.75)
+    out.alpha_composite(embossed(m, vgrad(m.size, [(0, (255, 244, 214)), (1, (255, 226, 160))]), 1))
+    return out
+
+
+MARK = start_mark()
+MARK.save(f"{OUT}/start_mark.png")
+# the four sides on the little board pictures, in the colours a first game starts with
+SIDES = (((216, 48, 43), (0, 1)), ((240, 168, 24), (0, -1)), ((47, 98, 217), (1, 0)), ((42, 145, 72), (-1, 0)))
+
+# --- boards: HOME lettering and the gold corners
 for side, style in [(n, st) for n in (7, 5) for st in ("teak", "rosewood", "marble")]:
     name = f"board_{style}" if side == 7 else f"board5_{style}"
     if not os.path.exists(f"{RAW}/{name}.png"):
@@ -77,12 +99,6 @@ for side, style in [(n, st) for n in (7, 5) for st in ("teak", "rosewood", "marb
         layer.putalpha(mask)
         im.alpha_composite(layer, (int(x - mask.width / 2), int(y - mask.height / 2)))
 
-    for _, col, (cx, cy) in SEATS:
-        x, y = mid + cx / 4 * (side // 2 + 1) * CELL, mid + cy / 4 * (side // 2 + 1) * CELL
-        stamp(lotus_mask(round(66 * big)), col, x, y - 34 * big)
-        t = text_mask((round(CELL), 90), (round(CELL) // 2, 45), "START", font("NotoSans-Bold", round(38 * big)))
-        stamp(ImageChops.offset(t, 1, 2).point(lambda v: v // 3), (255, 255, 240), x, y + 22 * big)
-        stamp(t, INK[style], x, y + 22 * big)
     stamp(lotus_mask(round(72 * big)), (84, 36, 8), mid, mid - 32 * big)
     stamp(text_mask((round(CELL), 90), (round(CELL) // 2, 45), "HOME", font("NotoSans-Bold", round(40 * big))), (74, 28, 6), mid, mid + 28 * big)
     # gold corners on the carved frame
@@ -101,6 +117,13 @@ for side, style in [(n, st) for n in (7, 5) for st in ("teak", "rosewood", "marb
     pad.alpha_composite(shadow(im.getchannel("A"), 13, (6, 14), 0.62))
     pad.alpha_composite(im)
     pad.save(f"{OUT}/{name}.png")
+    tile = start_tile(style)
+    if side == 7:
+        tile.save(f"{OUT}/start_{style}.png")
+    for col, (cx, cy) in SIDES:
+        t = ImageChops.multiply(tile, Image.new("RGBA", tile.size, (*col, 255))).resize((round(CELL),) * 2, Image.LANCZOS)
+        t.alpha_composite(MARK.resize(t.size, Image.LANCZOS))
+        pad.alpha_composite(t, tuple(round(mid + c * (side // 2 + 1) * CELL - CELL / 2) for c in (cx, cy)))
     pad.resize((400, 400), Image.LANCZOS).save(f"{OUT}/{name.replace("board", "thumb")}.png")
 
 # HOME lettering for the title scene's 3D board, dark ink on transparent

@@ -12,6 +12,7 @@ static var K := 1.0                        # size of things next to the 7 x 7 bo
 
 var rules: Rules
 var _tokens := {}                 # seat -> [Token]
+var _words := {}                  # seat -> the lettering on its START square
 var _options: Array[Dictionary] = []
 var _marks: Marks
 var _way: Way
@@ -33,6 +34,8 @@ func _ready() -> void:
 	var pic := UI.picture(UI.tex(("board5_" if rules.size == 5 else "board_") + Prefs.v.board), size)
 	pic.size = size
 	add_child(pic)
+	for s in rules.seats:
+		_paint_start(s)
 	_way = Way.new()
 	_way.rules = rules
 	add_child(_way)
@@ -51,6 +54,19 @@ func _ready() -> void:
 			_layer.add_child(t)
 			_tokens[s].append(t)
 	arrange(false)
+
+
+## Each side's START square is in its own colour; the squares nobody plays from stay bare.
+func _paint_start(s: int) -> void:
+	for layer in ["start_" + Prefs.v.board, "start_mark"]:
+		var t := UI.picture(UI.tex(layer), Vector2(CELL, CELL))
+		t.size = Vector2(CELL, CELL)
+		t.position = centre(rules.cell(s, 0)) - t.size / 2
+		if layer != "start_mark":
+			t.self_modulate = UI.seat_color(s)
+		else:
+			_words[s] = t
+		add_child(t)
 
 
 func centre(c: Vector2i) -> Vector2:
@@ -75,6 +91,7 @@ func arrange(smooth := true, skip: Array = []) -> void:
 		for p in rules.pieces:
 			var c := rules.cell(s, rules.pos[s][p])
 			on.get_or_add(c, {}).get_or_add(s, []).append(_tokens[s][p])
+		_words[s].visible = not rules.pos[s].has(0)     # no half-covered letters under waiting pieces
 	for c in on:
 		var sides: Array = on[c].keys()
 		for n in sides.size():
@@ -100,6 +117,7 @@ func arrange(smooth := true, skip: Array = []) -> void:
 				t.lift = k
 				t.set_count(stack.size() if k == stack.size() - 1 and not waiting else 1)
 				if not t in skip:
+					t.set_waiting(waiting)
 					t.go(at, sc, smooth)
 
 
@@ -185,6 +203,7 @@ func animate(ev: Dictionary) -> void:
 	_way.hide_route()
 	var t: Token = _tokens[ev.seat][ev.piece]
 	t.z_index = 20
+	t.set_waiting(false)
 	t.set_count(1)
 	var moving := [t]
 	for h in ev.hits:
@@ -205,7 +224,7 @@ func animate(ev: Dictionary) -> void:
 	elif ev.home:
 		Sfx.play("home")
 		Prefs.buzz(60, 0.7)
-		_burst(centre(Vector2i(rules.mid, rules.mid)), UI.SEAT_COLORS[ev.seat], 40)
+		_burst(centre(Vector2i(rules.mid, rules.mid)), UI.seat_color(ev.seat), 40)
 		_burst(centre(Vector2i(rules.mid, rules.mid)), UI.GOLD, 40)
 		_ring(centre(Vector2i(rules.mid, rules.mid)), UI.GOLD)
 	t.z_index = 0
@@ -215,7 +234,7 @@ func animate(ev: Dictionary) -> void:
 
 func _capture(ev: Dictionary) -> void:
 	var at := centre(rules.cell(ev.seat, ev.to))
-	var color: Color = UI.SEAT_COLORS[ev.hits[0][0]]
+	var color: Color = UI.seat_color(ev.hits[0][0])
 	Sfx.play("capture", 2)
 	Prefs.buzz(140, 1.0)
 	_shake = 1.0
@@ -384,12 +403,12 @@ class Way extends Node2D:
 
 	func _draw() -> void:
 		if track >= 0 and _seat < 0:
-			var c: Color = UI.SEAT_COLORS[track]
+			var c: Color = UI.seat_color(track)
 			for i in rules.home:
 				_arrow(_at(track, i), _at(track, i + 1), 11.0 * BoardView.K, Color(c, 0.85), Color(1.0, 0.97, 0.88, 0.60))
 		if _seat < 0:
 			return
-		var col: Color = UI.SEAT_COLORS[_seat]
+		var col: Color = UI.seat_color(_seat)
 		var line := PackedVector2Array()
 		for i in range(_from, rules.home + 1):
 			line.append(_at(_seat, i))
@@ -418,6 +437,7 @@ class Token extends Node2D:
 	var _glow: Sprite2D
 	var _badge: Badge
 	var _ready_now := false
+	var _waiting := false
 	var _t := randf() * 6.0
 	var _move: Tween
 	var _base := 1.0
@@ -457,6 +477,22 @@ class Token extends Node2D:
 		_badge.n = n
 		_badge.visible = n > 1
 		_badge.queue_redraw()
+
+	## On START the square has the piece's own colour, so a cream rim sets the piece off.
+	func set_waiting(on: bool) -> void:
+		if on != _waiting:
+			_waiting = on
+			_shadow.visible = not on
+			queue_redraw()
+
+	func _draw() -> void:
+		if not _waiting:
+			return
+		var tall: bool = Prefs.v.pieces == "pawn"
+		var at := Vector2(0, -9) if tall else Vector2.ZERO
+		var r := 39.0 if tall else 44.0
+		draw_circle(at + Vector2(3, 6), r + 3, Color(0, 0, 0, 0.35), true, -1, true)
+		draw_circle(at, r, UI.CREAM, true, -1, true)
 
 	func set_ready(on: bool) -> void:
 		_ready_now = on

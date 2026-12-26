@@ -6,7 +6,7 @@ const COL_W := 1080.0
 const MIN_H := 1860.0
 
 const RULES := [
-	["Aim", "Bring your 4 pieces from START, round the board and into HOME in the middle. First side home wins."],
+	["Aim", "Bring your pieces from the START square in your colour, round the board and into HOME in the middle. First side home wins."],
 	["Throw the cowries", "Tap the button, or hold it to shake and let go to throw. Count the shells that land mouth up."],
 	["#table", ""],
 	["Getting in", "Only a %ENTRY% brings a piece in, one piece for each throw. It lands on the crossed square beside your START."],
@@ -15,7 +15,7 @@ const RULES := [
 	["Throw again", "A 4, an 8 or a capture gives you another throw."],
 	["Three in a row", "A third 4 or 8 in a row loses the turn, and the moves from all three throws are taken back."],
 	["Safe places", "Nobody can be captured on a crossed square."],
-	["Two boards, one set of rules", "5 × 5 is the quick game, 7 × 7 the long one. The rules are the same on both."],
+	["Classic and Blitz", "Classic has 4 pieces each. Blitz has 2 each, for a short game. Play either on the 5 × 5 or the 7 × 7 board: the rules are always the same."],
 	["One game, many names", "The same game is loved all over India: Chowka Bara, Ashta Chamma, Katte Mane, Changa Po, Thaayam and more."],
 ]
 
@@ -26,6 +26,7 @@ var _screen: Control
 var _over: Control                # panels on top of the screen
 var _name := ""
 var _setup_cpu := true
+var _picking := 0                  # the player whose colours are open on the set-up page
 
 
 func _ready() -> void:
@@ -273,6 +274,7 @@ func show_setup() -> void:
 	sz.add_child(UI.segments([[5, "5 × 5 quick"], [7, "7 × 7 long"]], Prefs.v.board_size, func(n):
 		Prefs.put("board_size", n)
 		_refresh_page()))
+	sz.add_child(UI.segments([[false, "Classic: 4 pieces"], [true, "Blitz: 2 pieces"]], Prefs.v.blitz, func(on): Prefs.put("blitz", on)))
 	var key := "players_cpu" if _setup_cpu else "players_friends"
 	var who := _section(col, "Players")
 	who.add_child(UI.segments([[2, "2"], [3, "3"], [4, "4"]], Prefs.v[key], func(n):
@@ -297,7 +299,11 @@ func _fill_names(box: VBoxContainer) -> void:
 	for i in list.size():
 		var r := UI.row(24)
 		r.set_meta("player", true)
-		r.add_child(UI.picture(UI.piece_tex(list[i].seat), Vector2(84, 84)))
+		var piece := _piece_button(list[i].color, i == _picking, 92, "Colour of " + list[i].name)
+		piece.pressed.connect(func():
+			_picking = -1 if _picking == i else i
+			_fill_names(box))
+		r.add_child(piece)
 		if _setup_cpu:
 			var l := UI.label(list[i].name, 42)
 			l.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -325,6 +331,42 @@ func _fill_names(box: VBoxContainer) -> void:
 				Prefs.put("names", names))
 			r.add_child(e)
 		box.add_child(r)
+		if i == _picking:
+			box.add_child(_color_row(box, i, list))
+	var tip := UI.label("Tap a piece to change its colour", 30, Color(UI.CREAM, 0.75))
+	tip.set_meta("player", true)
+	box.add_child(tip)
+
+
+## The colours to choose from. One that another player has is dimmed; tapping it swaps the two.
+func _color_row(box: VBoxContainer, i: int, list: Array) -> HBoxContainer:
+	var r := UI.row(10)
+	r.set_meta("player", true)
+	for key in UI.COLORS:
+		var b := _piece_button(key, key == list[i].color, 112, key.capitalize())
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		if key != list[i].color and list.any(func(p): return p.color == key):
+			b.get_child(0).modulate.a = 0.4
+		b.pressed.connect(func():
+			Prefs.pick_color(i, key)
+			_fill_names(box))
+		r.add_child(b)
+	return r
+
+
+func _piece_button(key: String, on: bool, side: float, says: String) -> Button:
+	var b := Button.new()
+	b.focus_mode = FOCUS_NONE
+	b.tooltip_text = says
+	b.custom_minimum_size = Vector2(side, side)
+	b.mouse_filter = MOUSE_FILTER_PASS
+	for st in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(st, UI.flat(Color("0d4a48") if on else Color("06282a"), 24, 5 if on else 2, UI.GOLD if on else Color(UI.GOLD, 0.35)))
+	var p := UI.picture(UI.piece_in(key), Vector2.ZERO)
+	p.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 8)
+	b.add_child(p)
+	b.pressed.connect(func(): Sfx.play("tap"))
+	return b
 
 
 func _players() -> Array:
@@ -332,14 +374,14 @@ func _players() -> Array:
 	var n: int = Prefs.v["players_cpu" if _setup_cpu else "players_friends"]
 	var names: Array = ["You", "Ravi", "Anu", "Meera"] if _setup_cpu else Prefs.v.names
 	for i in n:
-		out.append({"seat": Rules.SEATS_FOR[n][i], "name": names[i], "cpu": _setup_cpu and i > 0})
+		out.append({"seat": Rules.SEATS_FOR[n][i], "name": names[i], "cpu": _setup_cpu and i > 0, "color": Prefs.v.colors[i]})
 	return out
 
 
 ## Board, piece and background pickers, used in set-up and in settings.
 func _looks(col: VBoxContainer) -> void:
 	for row in [["Board", "board", Prefs.BOARDS, 3, func(k): return UI.tex(("thumb5_" if Prefs.v.board_size == 5 else "thumb_") + k), 250],
-			["Pieces", "pieces", Prefs.PIECES, 3, func(k): return UI.tex("piece_%s_red" % k), 170],
+			["Pieces", "pieces", Prefs.PIECES, 3, func(k): return UI.tex("piece_%s_%s" % [k, Prefs.v.colors[0]]), 170],
 			["Background", "background", Prefs.BACKGROUNDS, 4, func(k): return null if k == "mix" else UI.tex("bgthumb_%s.jpg" % k), 300]]:
 		var box := _section(col, row[0])
 		var grid := GridContainer.new()
@@ -455,7 +497,7 @@ func show_howto() -> void:
 
 func _start() -> void:
 	var list := _players()
-	var r := Rules.new(list.size(), Prefs.v.board_size)
+	var r := Rules.new(list.size(), Prefs.v.board_size, 2 if Prefs.v.blitz else 4)
 	Prefs.next_background()
 	_open_game(r, list, Prefs.v.level)
 
@@ -464,7 +506,7 @@ func _resume(d: Dictionary) -> void:
 	var list := []
 	for p in d.get("players", []):
 		if p is Dictionary and p.has("seat") and p.has("name"):
-			list.append({"seat": int(p.seat), "name": str(p.name), "cpu": bool(p.get("cpu", false))})
+			list.append({"seat": int(p.seat), "name": str(p.name), "cpu": bool(p.get("cpu", false)), "color": str(p.get("color", ""))})
 	var r := Rules.from_save(d.rules)
 	if list.size() != r.seats.size():
 		Prefs.clear_game()
@@ -474,13 +516,14 @@ func _resume(d: Dictionary) -> void:
 
 
 func _open_game(r: Rules, list: Array, level: int) -> void:
+	UI.seat_colors_from(list)
 	var g := GameScreen.new()
 	g.rules = r
 	g.players = list
 	g.level = level
 	g.left.connect(show_title)
 	g.again.connect(func():
-		var n := Rules.new(list.size(), r.size)
+		var n := Rules.new(list.size(), r.size, r.pieces)
 		Prefs.next_background()
 		_open_game(n, list, level))
 	_swap("game", g)

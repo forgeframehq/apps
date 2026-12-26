@@ -1,6 +1,6 @@
 extends Node
 ## Plays whole games through the real screens with real taps, and checks pieces stand where the rules say.
-##   godot --headless --fixed-fps 30 --path app res://tests/play.tscn -- --nosplash PLAYERS BOARD GAMES [cpu]
+##   godot --headless --fixed-fps 30 --path app res://tests/play.tscn -- --nosplash PLAYERS BOARD GAMES [cpu|friends|blitz]
 ## With a folder as the last word (needs a display) it also films the throws and moves into it.
 
 var main: Control
@@ -22,6 +22,7 @@ func _ready() -> void:
 	Prefs.v.players_friends = int(a[1])
 	Prefs.v.players_cpu = int(a[1])
 	Prefs.v.board_size = int(a[2])
+	Prefs.v.blitz = a.size() > 4 and a[4] == "blitz"
 	Prefs.v.sound = false
 	if a.size() > 5:
 		film = a[5]
@@ -32,6 +33,11 @@ func _ready() -> void:
 	main = load("res://main.tscn").instantiate()
 	add_child(main)
 	main._setup_cpu = a.size() > 4 and a[4] == "cpu"
+	# everyone picks a colour, a taken one too: it swaps, and no two are ever the same
+	for key in UI.COLORS:
+		for i in 4:
+			Prefs.pick_color(i, key)
+			assert(Prefs.v.colors[i] == key and Prefs.v.colors.all(func(c): return Prefs.v.colors.count(c) == 1))
 	main.show_setup()
 	await get_tree().process_frame
 	for g in int(a[3]):

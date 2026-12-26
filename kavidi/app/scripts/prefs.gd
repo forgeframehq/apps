@@ -8,12 +8,15 @@ const PIECES := {"disc": "Lotus", "pawn": "Pawn", "coin": "Coin"}
 const BACKGROUNDS := {"mix": "Surprise me", "backwaters": "Backwaters", "fort": "Desert fort", "ghats": "River ghats",
 	"mountains": "Mountains", "rooftop": "City rooftop", "fields": "Mustard fields"}
 
+const COLORS := ["red", "yellow", "blue", "green"]      # first to fourth player, always four different ones
+
 var v := {
 	"board": "teak", "pieces": "disc", "background": "mix",
 	"sound": true, "vibrate": true, "quick_roll": false, "shake_phone": false,
-	"board_size": 5, "arrows": true,
+	"board_size": 5, "blitz": false, "arrows": true,
 	"players_cpu": 2, "players_friends": 2, "level": 1,
 	"names": ["Player 1", "Player 2", "Player 3", "Player 4"],
+	"colors": COLORS,
 }
 var _mixed := ""
 
@@ -29,7 +32,19 @@ func _ready() -> void:
 	if not PIECES.has(v.pieces): v.pieces = "disc"
 	if not BACKGROUNDS.has(v.background): v.background = "mix"
 	if not v.board_size in [5, 7]: v.board_size = 5
+	if v.colors.size() != 4 or not v.colors.all(func(c): return UI.COLORS.has(c) and v.colors.count(c) == 1):
+		v.colors = COLORS
 	next_background()
+
+
+## Gives player `i` a colour. If someone else has it, the two swap, so no two are ever the same.
+func pick_color(i: int, key: String) -> void:
+	var c: Array = v.colors.duplicate()
+	var other := c.find(key)
+	if other >= 0:
+		c[other] = c[i]
+	c[i] = key
+	put("colors", c)
 
 
 func put(key: String, value) -> void:

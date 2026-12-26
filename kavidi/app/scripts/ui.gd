@@ -5,8 +5,12 @@ extends RefCounted
 const CREAM := Color("fdf1d6")
 const INK := Color("3a1a08")
 const GOLD := Color("f2c566")
-const SEAT_COLORS := [Color("d8302b"), Color("2f62d9"), Color("f0a818"), Color("2a9148")]
-const SEAT_KEYS := ["red", "blue", "yellow", "green"]
+## The colours a player can pick; piece_<style>_<key>.png is drawn for each.
+const COLORS := {"red": Color("d8302b"), "yellow": Color("f0a818"), "blue": Color("2f62d9"), "green": Color("2a9148"),
+	"purple": Color("8a36b8"), "black": Color("34323a")}
+const SEAT_DEFAULTS := ["red", "blue", "yellow", "green"]
+
+static var _seat_keys := SEAT_DEFAULTS.duplicate()
 
 static var _fonts := {}
 
@@ -130,8 +134,24 @@ static func picture(t: Texture2D, size: Vector2) -> TextureRect:
 	return r
 
 
+## The colours of the game about to be shown, from its [{seat, color}...].
+static func seat_colors_from(players: Array) -> void:
+	_seat_keys = SEAT_DEFAULTS.duplicate()
+	for p in players:
+		if COLORS.has(p.get("color")):
+			_seat_keys[p.seat] = p.color
+
+
+static func seat_color(seat: int) -> Color:
+	return COLORS[_seat_keys[seat]]
+
+
 static func piece_tex(seat: int) -> Texture2D:
-	return tex("piece_%s_%s" % [Prefs.v.pieces, SEAT_KEYS[seat]])
+	return piece_in(_seat_keys[seat])
+
+
+static func piece_in(key: String) -> Texture2D:
+	return tex("piece_%s_%s" % [Prefs.v.pieces, key])
 
 
 static func flat(color: Color, radius := 0, border := 0, border_color := GOLD) -> StyleBoxFlat:

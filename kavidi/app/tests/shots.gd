@@ -53,7 +53,8 @@ func _game(places: Array, turn := 0, side := 7) -> Rules:
 	var names := ["Wwwwwwwwwwwwww", "Lakshmi", "Muhammed Ashiq", "Jo"]
 	var list := []
 	for i in places.size():
-		list.append({"seat": r.seats[i], "name": names[i], "cpu": false})
+		list.append({"seat": r.seats[i], "name": names[i], "cpu": false,
+			"color": (["black", "purple", "green", "red"] if side == 5 else Prefs.COLORS)[i]})
 	main._open_game(r, list, 1)
 	return r
 

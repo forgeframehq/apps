@@ -19,7 +19,8 @@ func _init() -> void:
 	var games := int(args[0]) if args.size() else 4
 	for n in [int(args[1])] if args.size() > 1 else [2, 3, 4]:
 		for side in [5, 7]:
-			sample(n, side, games)
+			for each in [4, 2]:
+				sample(n, side, games, each)
 	print("RULES ", "OK" if fails == 0 else "%d FAILED" % fails)
 	quit(0 if fails == 0 else 1)
 
@@ -102,14 +103,14 @@ func cases() -> void:
 	check(not r.busts(4) and not r.busts(4) and not r.busts(1) and not r.busts(4), "a small throw breaks the run")
 
 
-func sample(n: int, side: int, games: int) -> void:
+func sample(n: int, side: int, games: int, each: int) -> void:
 	var total := 0
 	var longest := 0
 	var waited := 0
 	var hits := 0
 	var wins := {}
 	for g in games:
-		var r := Rules.new(n, side)
+		var r := Rules.new(n, side, each)
 		r.rng.seed = g * 7919 + n
 		var throws := 0
 		var started := false
@@ -136,8 +137,8 @@ func sample(n: int, side: int, games: int) -> void:
 		wins[r.winner] = wins.get(r.winner, 0) + 1
 		total += throws
 		longest = maxi(longest, throws)
-	print("%d players, %d x %d: average %d throws, longest %d, %.1f captures, first piece in after %.1f throws, wins %s" % [
-		n, side, side, total / games, longest, float(hits) / games, float(waited) / games, wins])
+	print("%d players, %d x %d, %d pieces: average %d throws, longest %d, %.1f captures, first piece in after %.1f throws, wins %s" % [
+		n, side, side, each, total / games, longest, float(hits) / games, float(waited) / games, wins])
 
 
 func _sane(r: Rules) -> void:
