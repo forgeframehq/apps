@@ -1,0 +1,150 @@
+name: Kavidi - Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'claude/project-thread-rphn5k']
+    paths: ['kavidi/app/**', '.github/workflows/kavidi-android.yml']
+
+permissions:
+  contents: write  # lets the jobs attach the APK and the emulator's pictures to releases
+
+concurrency:
+  group: kavidi-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: '4.8'
+  GODOT_BASE: https://github.com/godotengine/godot/releases/download/4.8-stable
+
+# "apk" tests the rules and builds, "device" opens the same game on an Android emulator and plays a few
+# throws, "publish" puts the APK on the download link only if both passed.
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: kavidi/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Cache Godot and export templates
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-cache
+          key: godot-${{ env.GODOT_VERSION }}-android-v1
+      - name: Download Godot and Android export templates
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-cache/templates && cd ~/godot-cache
+          curl -fsSL -o godot.zip "$GODOT_BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && rm godot.zip
+          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot
+          curl -fsSL -o templates.tpz "$GODOT_BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q -j templates.tpz 'templates/android_debug.apk' 'templates/android_release.apk' 'templates/version.txt' -d templates
+          rm templates.tpz
+      - name: Fetch the public debug signing key
+        run: |
+          cd "$RUNNER_TEMP" && npm pack expo-template-bare-minimum@52.0.79 --silent
+          tar xzf expo-template-bare-minimum-52.0.79.tgz package/android/app/debug.keystore
+          cp package/android/app/debug.keystore "$RUNNER_TEMP/debug.keystore"
+      - name: Install Godot
+        run: |
+          chmod +x ~/godot-cache/godot
+          sudo ln -sf ~/godot-cache/godot /usr/local/bin/godot
+          TPL=~/.local/share/godot/export_templates/$(cat ~/godot-cache/templates/version.txt)
+          mkdir -p "$TPL" ~/.config/godot
+          cp ~/godot-cache/templates/* "$TPL/"
+          printf '%s\n' '[gd_resource type="EditorSettings" format=3]' '' '[resource]' \
+            "export/android/android_sdk_path = \"$ANDROID_HOME\"" \
+            "export/android/java_sdk_path = \"$JAVA_HOME\"" \
+            "export/android/debug_keystore = \"$RUNNER_TEMP/debug.keystore\"" \
+            'export/android/debug_keystore_user = "androiddebugkey"' \
+            'export/android/debug_keystore_pass = "android"' > ~/.config/godot/editor_settings-4.8.tres
+      - name: Import project
+        run: timeout 600 godot --headless --path . --import || true
+      - name: Test the rules, then play a whole game through the screens
+        run: |
+          set -o pipefail
+          timeout 300 godot --headless --path . -s tests/test_rules.gd -- 4 2>&1 | tee test.log
+          timeout 300 godot --headless --fixed-fps 30 --path . res://tests/play.tscn -- --nosplash 4 5 1 2>&1 | tee -a test.log
+          timeout 300 godot --headless --fixed-fps 30 --path . res://tests/play.tscn -- --nosplash 2 7 1 blitz 2>&1 | tee -a test.log
+          # (no script errors either)
+          grep -q "RULES OK" test.log && grep -q "^PLAY.* OK" test.log
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script" test.log
+      - name: Export
+        run: |
+          N=${{ github.run_number }}
+          sed -i "s/^version\/code=.*/version\/code=$N/; s/^version\/name=.*/version\/name=\"0.1.$N\"/" export_presets.cfg
+          sed -i "s/^config\/version=.*/config\/version=\"0.1.$N\"/" project.godot   # shown on the title screen
+          mkdir -p build
+          godot --headless --path . --export-debug Android build/Kavidi.apk
+          test -s build/Kavidi.apk
+          # the emulator has a PC processor, so it gets its own copy
+          sed -i 's/^architectures\/armeabi-v7a=.*/architectures\/armeabi-v7a=false/; s/^architectures\/arm64-v8a=.*/architectures\/arm64-v8a=false/; s/^architectures\/x86_64=.*/architectures\/x86_64=true/' export_presets.cfg
+          godot --headless --path . --export-debug Android build/Emulator.apk
+          test -s build/Emulator.apk
+          ls -la build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: kavidi/app/build/*.apk
+          retention-days: 3
+
+  device:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+          path: apks
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Play a few throws on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash kavidi/app/tests/emulator.sh apks/Emulator.apk "$RUNNER_TEMP/device"
+      - name: Publish what the emulator saw
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/device"
+          echo "run ${{ github.run_number }} ${GITHUB_SHA::7}" > "$RUNNER_TEMP/device/run.txt"
+          gh release view kavidi-device >/dev/null 2>&1 || gh release create kavidi-device --target "$GITHUB_SHA" --prerelease --title "Kavidi on the emulator" --notes "Pictures and log from the last emulator run."
+          for a in $(gh release view kavidi-device --json assets --jq '.assets[].name'); do gh release delete-asset kavidi-device "$a" -y || true; done
+          gh release upload kavidi-device "$RUNNER_TEMP/device"/* --clobber
+
+  publish:
+    needs: [apk, device]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+          path: apks
+      - name: Put the APK on the download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view kavidi-latest >/dev/null 2>&1 || gh release create kavidi-latest --target "$GITHUB_SHA" --prerelease --title "Kavidi (latest build)" --notes "Cowrie board race for Android."
+          gh release upload kavidi-latest apks/Kavidi.apk --clobber
+          gh release edit kavidi-latest --notes "Cowrie board race for Android. Build 0.1.${{ github.run_number }} from ${GITHUB_SHA::7}. Download Kavidi.apk."
