@@ -154,3 +154,9 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 - **Do not publish what failed.** The APK used to be attached to the download link whether or not the walk-through passed. Now a third job needs both the build and the walk-through, so a broken build cannot replace the one Sudhi has. Six of the eight builds this day failed the walk-through; none reached him.
 - **An emulator run can fail for the emulator's own reasons.** One run "failed at step 1" with the app open and working behind Android's "Pixel Launcher isn't responding" box. The screenshot showed it in a second. The test now dismisses that box, and the script sets `hide_error_dialogs`.
 
+## 2026-12-26 — Vanta Home (launcher)
+
+- **Android 11+ hides other home apps unless `<queries>` asks for `CATEGORY_HOME`.** Without it, `resolveActivity(HOME)` returns your own app and it believes it is already the default. Ask `RoleManager.isRoleHeld(ROLE_HOME)`.
+- **Tablets keep Android's taskbar on top of a third-party launcher** (seen on API 33). Hide `navigationBars()` in `onWindowFocusChanged`.
+- **An empty file makes `gh release upload folder/*` fail as a whole**, which loses the test notes. Delete empty files first.
+- **Set the emulator to the real device's screen** with `wm size` and `wm density`; no tablet profile is needed.
