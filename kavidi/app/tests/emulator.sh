@@ -23,6 +23,9 @@ done
 snap 6-later
 adb shell input keyevent 4; sleep 2; snap 7-back
 adb logcat -d > "$OUT/logcat.txt"
+adb logcat -c; adb install -r "$(dirname "$1")/Probe.apk"
+adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 25; snap 9-probe
+adb logcat -d > "$OUT/logcat-probe.txt"; exit 1
 grep -E "godot|Godot|AndroidRuntime|FATAL" "$OUT/logcat.txt" | tail -80 > "$OUT/godot-log.txt"
 if ! adb shell pidof $APP; then echo "The app is no longer running"; exit 1; fi
 if grep -E "SCRIPT ERROR|SHADER ERROR|linking failed|failed to compile|Parse Error|FATAL EXCEPTION.*kavidi|Failed loading resource" "$OUT/godot-log.txt"; then exit 1; fi
