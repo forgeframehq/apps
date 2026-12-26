@@ -1,0 +1,28 @@
+# Kavidi
+
+A cowrie board race for Android: throw four shells, bring pieces in from START, go round, turn inside, reach HOME.
+2 to 4 players on one phone, or against the computer. Portrait only. Made in Godot 4.8 (GL Compatibility).
+
+- Latest APK: `releases/download/kavidi-latest/Kavidi.apk`. Pictures from the emulator run: the `kavidi-device` release.
+- `app/scripts/rules.gd` holds all the rules and the computer player, with nothing about the screen in it.
+- `game.gd` runs a turn, `board_view.gd` draws the board and moves, `shells.gd` the 3D tray, `main.gd` every other screen.
+- **The result of a throw is decided first.** The shells then replay one of 72 recorded physics throws, each shell turned
+  over inside its (symmetrical) body so the right ones land mouth up. Re-record with `app/tools/record_throws.gd`.
+- `art/make_art.sh` rebuilds every picture (Blender through `pip install bpy`) from the mockup and `art/grok/`.
+
+## Rules used
+
+Mouths up 1, 2, 3 = move that many; 4 = move 4; none = move 8. 4, 8 and a capture give another throw. A piece comes in on
+1, 4 or 8. Crossed squares are safe, and so is a pair. A side must capture once before it may go inside (house rule, can be
+switched off). HOME needs the exact throw.
+
+## Checks
+
+```bash
+godot --headless --path app -s tests/test_rules.gd -- 6                                   # whole games on the rules alone
+godot --headless --fixed-fps 30 --path app res://tests/play.tscn -- --nosplash 4 2 1      # a whole game by tapping the real screens
+xvfb-run godot --path app --rendering-driver opengl3 --resolution 540x1200 res://tests/shots.tscn -- --nosplash OUT   # pictures + clipped text check
+```
+
+Run the last one at 540x960, 540x1260, 720x960 and 600x700 too before every push that touches a screen. A foldable or tablet
+gets the same upright column in the middle with the background filling the sides.

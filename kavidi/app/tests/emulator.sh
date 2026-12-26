@@ -1,0 +1,29 @@
+#!/bin/bash
+# emulator.sh APK OUT_DIR : installs the app on the running emulator, opens a game, throws the shells a few
+# times and takes pictures. Fails if the app dies or Godot reports a script or shader error.
+set -u
+OUT=$2; mkdir -p "$OUT"
+APP=com.forgeframe.kavidi
+adb install -r "$1" || exit 1
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb logcat -c
+read -r W H < <(adb shell wm size | tail -1 | sed 's/.*: //' | tr -d '\r' | tr x ' ')
+tap() { adb shell input tap $((W * $1 / 100)) $((H * $2 / 100)); }
+snap() { adb exec-out screencap -p > "$OUT/$1.png"; }
+adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 >/dev/null
+sleep 6;  snap 1-splash
+sleep 14; snap 2-title
+tap 50 77; sleep 5; snap 3-setup
+tap 50 95; sleep 6; snap 4-game
+for n in 1 2 3 4 5 6; do
+  tap 50 85; sleep 1; snap "5-throw$n"
+  sleep 4; tap 50 53; sleep 5
+done
+snap 6-later
+adb shell input keyevent 4; sleep 2; snap 7-back
+adb logcat -d > "$OUT/logcat.txt"
+grep -E "godot|Godot|AndroidRuntime|FATAL" "$OUT/logcat.txt" | tail -80 > "$OUT/godot-log.txt"
+if ! adb shell pidof $APP; then echo "The app is no longer running"; exit 1; fi
+if grep -E "SCRIPT ERROR|SHADER ERROR|Parse Error|FATAL EXCEPTION.*kavidi|Failed loading resource" "$OUT/godot-log.txt"; then exit 1; fi
+echo "Emulator run OK"
