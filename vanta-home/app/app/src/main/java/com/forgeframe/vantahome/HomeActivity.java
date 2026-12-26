@@ -39,6 +39,8 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
@@ -160,6 +162,24 @@ public class HomeActivity extends Activity {
     protected void onStop() {
         unregisterReceiver(clock);
         super.onStop();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) hideTaskbar();
+    }
+
+    /**
+     * On tablets Android keeps its row of app icons at the bottom, whichever home app is used. It is hidden here
+     * only; a swipe from the bottom edge shows it for a moment, and other apps keep it.
+     */
+    private void hideTaskbar() {
+        if (Build.VERSION.SDK_INT < 30) return;
+        WindowInsetsController bars = getWindow().getInsetsController();
+        if (bars == null) return;
+        bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        bars.hide(WindowInsets.Type.navigationBars());
     }
 
     @Override
