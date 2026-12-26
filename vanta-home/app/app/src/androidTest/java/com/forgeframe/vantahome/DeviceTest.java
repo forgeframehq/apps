@@ -53,7 +53,12 @@ public class DeviceTest {
     private UiObject2 need(BySelector s, String what) throws Exception {
         for (int i = 0; i < 8; i++) {
             UiObject2 o = d.wait(Until.findObject(s), 2000);
-            if (o != null) return o;
+            if (o != null) {
+                // Let the list or a fade settle, then take it afresh: a moved view cannot be tapped.
+                Thread.sleep(500);
+                o = d.findObject(s);
+                if (o != null) return o;
+            }
             clearBoxes();
         }
         shot("FAILED");
@@ -108,6 +113,7 @@ public class DeviceTest {
         step("Searching, and putting three apps on the home screen");
         for (String name : new String[]{"Settings", "Calendar", "Chrome"}) {
             need(mine("Search apps"), "search").setText(name.substring(0, 4).toLowerCase());
+            Thread.sleep(1000);
             need(mine(name), name).longClick();
             need(mine("Put on home screen"), "the menu").click();
             Thread.sleep(400);
