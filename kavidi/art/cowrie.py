@@ -1,4 +1,5 @@
-"""One money cowrie, as a formula. Blender renders it for the title and icon; the game throws the mesh.
+"""One cowrie: a formula for the shape, with outline, mouth and colours taken from the two photo-like
+pictures Sudhi made (art/shell/back.jpg, mouth.jpg). Blender renders it for the title and icon; the game throws the mesh.
 
     python3 art/cowrie.py      writes app/assets/shell/cowrie.obj and cowrie.png
 
@@ -16,55 +17,102 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def value_noise(x, y, seed, cells=64):
-    g = np.random.default_rng(seed).random((cells, cells))
-    xi, yi = np.floor(x).astype(int), np.floor(y).astype(int)
-    fx, fy = x - xi, y - yi
-    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
-    a, b = g[yi % cells, xi % cells], g[yi % cells, (xi + 1) % cells]
-    c, d = g[(yi + 1) % cells, xi % cells], g[(yi + 1) % cells, (xi + 1) % cells]
-    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+HERE = os.path.dirname(os.path.abspath(__file__))
+_photos = {}
+
+
+def photo(name):
+    """A photo squared up to the shell: rows run tip to tip, columns edge to edge (each row stretched to
+    fill), highlights evened out because the game adds its own. Returns (linear colours, half widths)."""
+    if name in _photos:
+        return _photos[name]
+    from PIL import Image
+    from scipy import ndimage as nd
+    im = np.asarray(Image.open(f"{HERE}/shell/{name}.jpg").convert("RGB")).astype(np.float32)
+    mask = nd.binary_fill_holes(nd.binary_opening(im.min(-1) < 246, iterations=2))
+    lab, n = nd.label(mask)
+    mask = lab == 1 + np.argmax(nd.sum(mask, lab, range(1, n + 1)))
+    rows = np.where(mask.any(1))[0]
+    top, bottom = rows[0] + 1, rows[-1] - 1
+    left = nd.gaussian_filter1d(np.array([np.argmax(mask[r]) for r in range(top, bottom)], float), 2)
+    right = nd.gaussian_filter1d(np.array([mask.shape[1] - 1 - np.argmax(mask[r][::-1]) for r in range(top, bottom)], float), 2)
+    # even out the lighting: divide by the wide blur of the brightness inside the shell
+    lum = im.mean(-1)
+    pale = mask & (lum > 150)
+    wide = nd.gaussian_filter(np.where(pale, lum, 0), 22) / (nd.gaussian_filter(pale.astype(np.float32), 22) + 1e-4)
+    level = 204.0
+    gain = np.where(lum > 110, level / np.clip(wide, 150, 255), 1.0)
+    im = np.clip(im * nd.gaussian_filter(gain, 3)[..., None], 0, 255)
+    S = 700
+    yy = np.linspace(top + 3, bottom - 3, S)
+    k = np.clip(yy - top, 0, len(left) - 1)
+    l, r = np.interp(k, range(len(left)), left), np.interp(k, range(len(right)), right)
+    pad = np.minimum(7.0, (r - l) * 0.06)
+    xx = (l + pad)[:, None] + np.linspace(0, 1, S)[None] * (r - l - 2 * pad)[:, None]
+    grid = np.stack([nd.map_coordinates(im[..., c], [np.repeat(yy[:, None], S, 1), xx], order=1) for c in range(3)], -1)
+    # a touch warmer and richer than the studio picture, to sit on wood
+    grid = 255 * (grid / 255) ** np.array((1.0, 1.12, 1.42))
+    g = grid / 255
+    lin = np.where(g <= 0.04045, g / 12.92, ((g + 0.055) / 1.055) ** 2.4)
+    _photos[name] = lin, (right - left) / (bottom - top)
+    return _photos[name]
+
+
+def sample(img, x, s):
+    from scipy import ndimage as nd
+    S = img.shape[0] - 1
+    at = [np.clip((x + 1) / 2, 0, 1) * S, np.clip((s + 1) / 2, 0, 1) * S]
+    return np.stack([nd.map_coordinates(img[..., c], at, order=1) for c in range(3)], -1)
+
+
+def slot_edges():
+    """Where the dark mouth begins and ends across the shell, for each row of the squared-up photo."""
+    from scipy import ndimage as nd
+    img, _ = photo("mouth")
+    dark = nd.gaussian_filter(img.mean(-1), (9, 2)) < 0.20
+    S = dark.shape[0]
+    lo, hi = np.zeros(S), np.zeros(S)
+    for r in range(S):
+        c = np.where(dark[r, S // 4:3 * S // 4])[0]
+        if len(c):
+            lo[r], hi[r] = (c[0] + S // 4) / S * 2 - 1, (c[-1] + S // 4) / S * 2 - 1
+    return nd.gaussian_filter1d(lo, 10), nd.gaussian_filter1d(hi, 10)
 
 
 def surface(u, v):
     """u, v in 0..1 (arrays). Returns positions (..., 3) and linear colours (..., 3)."""
     U, V = u * math.pi, v * 2 * math.pi
     x = -np.cos(U)
-    r = np.sin(U) ** 0.86
-    wide = 0.64 * (1 - 0.15 * x)
-    y = np.cos(V) * r * wide
-    z = np.sin(V) * r
-    z = np.where(z > 0, z * 0.60, -0.34 * np.tanh(np.maximum(-z, 0) * 1.32))
-    under = smoothstep(0.02, -0.12, z)
-    yc = 0.05 * np.sin(x * 2.0) - 0.01
-    d = y - yc
-    side = np.sign(d)
-    taper = smoothstep(1.0, 0.86, np.abs(x))
-    teeth = 0.5 + 0.5 * np.cos((x + 0.02 * np.sin(x * 11)) * 2 * math.pi * 7.5 + side * 0.9)
-    teeth = teeth ** 0.8
-    # the mouth: a dark slot whose edge the teeth bite into
-    half = (0.105 + 0.030 * x) * (1 - 0.52 * teeth)
-    slot = smoothstep(half + 0.022, half - 0.022, np.abs(d)) * taper * under
-    reach = 0.30 + 0.03 * np.sin(x * 4 + side)
-    band = smoothstep(reach, 0.10, np.abs(d)) * taper * under
-    lip = np.exp(-((np.abs(d) - 0.17) / 0.11) ** 2) * taper * under
-    z = z - lip * 0.030 + slot * 0.20 + band * (1 - teeth) * 0.035
-
-    def mix(a, b, t):
-        return a * (1 - t[..., None]) + np.array(b) * t[..., None]
-
-    col = np.ones(x.shape + (3,)) * np.array((0.86, 0.74, 0.56))
-    col = mix(col, (0.93, 0.85, 0.71), under * 0.85)
-    # honey-brown speckles on the back
-    top = smoothstep(-0.02, 0.16, z)
-    col = mix(col, (0.84, 0.66, 0.42), top * 0.55 * value_noise(x * 3 + 9, y * 3 + 9, 3))
-    n = value_noise(x * 8.5 + 20, y * 8.5 + 20, 5) * 0.72 + value_noise(x * 19 + 40, y * 19 + 40, 6) * 0.28
-    spots = smoothstep(0.585, 0.66, n) * top
-    col = mix(col, (0.30, 0.105, 0.028), spots * 0.82)
-    # mouth colours
-    col = mix(col, (0.50, 0.31, 0.17), band * (1 - teeth) * 0.62)
-    col = mix(col, (0.97, 0.92, 0.82), band * teeth * 0.7)
-    col = mix(col, (0.035, 0.011, 0.006), slot)
+    back, wb = photo("back")
+    mouth, wm = photo("mouth")
+    n = min(len(wb), len(wm))
+    grid = np.linspace(-1, 1, n)
+    wide = (np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(wb)), wb)
+            + np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(wm)), wm)) / 2
+    # rounded off at the very tips, where the photos end square
+    w = np.interp(x, grid, wide) * np.minimum(1, np.sin(U) / 0.30) ** 0.55 * 1.04
+    r = (w / wide.max()) ** 0.92
+    c, s = np.cos(V), np.sin(V)
+    y = c * w
+    z = np.where(s > 0, s * 0.60 * r, -0.34 * np.tanh(np.maximum(-s, 0) * 1.32) * r)
+    # how far across the photo: by angle, not straight down, so the flanks do not smear
+    across = np.arcsin(np.clip(c, -1, 1)) / (math.pi / 2)
+    top = across * 0.45 + c * 0.55
+    low = across * 0.25 + c * 0.75
+    lo, hi = slot_edges()
+    rows = np.linspace(-1, 1, len(lo))
+    a, b = np.interp(x, rows, lo), np.interp(x, rows, hi)
+    under = smoothstep(-0.05, -0.35, s)
+    mid, half = (a + b) / 2, np.maximum((b - a) / 2, 1e-3)
+    d = np.abs(low - mid)
+    open_ = smoothstep(0.015, 0.05, half)
+    slot = smoothstep(half + 0.03, half - 0.05, d) * under * open_
+    lip = np.exp(-((d - half - 0.17) / 0.14) ** 2) * under * open_
+    z = z - lip * 0.035 + slot * 0.17
+    col = sample(mouth, x, low)
+    t = smoothstep(-0.30, 0.10, s)[..., None]
+    col = col * (1 - t) + sample(back, x, top) * t
+    col = col * (1 - 0.72 * slot[..., None])
     return np.stack([x, y, z - 0.13], -1), col
 
 
@@ -111,6 +159,9 @@ def export(folder):
     _, c = surface(uu, vv)
     srgb = np.where(c <= 0.0031308, c * 12.92, 1.055 * np.clip(c, 0, 1) ** (1 / 2.4) - 0.055)
     Image.fromarray((np.clip(srgb, 0, 1) * 255).astype(np.uint8)).save(f"{folder}/cowrie.png")
+    # polished everywhere but inside the mouth, which must not catch the light
+    dull = np.where(c.mean(-1) < 0.10, 250, 66).astype(np.uint8)
+    Image.fromarray(dull).resize((256, 256), Image.BILINEAR).save(f"{folder}/cowrie_rough.png")
 
 
 if __name__ == "__main__":

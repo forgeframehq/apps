@@ -146,13 +146,15 @@ func _build_scene() -> void:
 
 	var mesh: Mesh = load("res://assets/shell/cowrie.obj")
 	var skin: Texture2D = load("res://assets/shell/cowrie.png")
+	var dull: Texture2D = load("res://assets/shell/cowrie_rough.png")
 	var blob := QuadMesh.new()
 	blob.size = Vector2(2.9, 2.1)
 	blob.orientation = PlaneMesh.FACE_Y
 	for i in 4:
 		var m := StandardMaterial3D.new()
 		m.albedo_texture = skin
-		m.roughness = 0.24
+		m.roughness = 1.0
+		m.roughness_texture = dull
 		m.metallic_specular = 0.6
 		m.emission = Color("ffb020")
 		var n := MeshInstance3D.new()
