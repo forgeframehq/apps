@@ -87,9 +87,6 @@ jobs:
           sed -i 's/^architectures\/armeabi-v7a=.*/architectures\/armeabi-v7a=false/; s/^architectures\/arm64-v8a=.*/architectures\/arm64-v8a=false/; s/^architectures\/x86_64=.*/architectures\/x86_64=true/' export_presets.cfg
           godot --headless --path . --export-debug Android build/Emulator.apk
           test -s build/Emulator.apk
-          sed -i 's#^run/main_scene=.*#run/main_scene="res://tests/probe.tscn"#' project.godot
-          sed -i 's#^exclude_filter=.*#exclude_filter="tools/*"#' export_presets.cfg
-          godot --headless --path . --export-debug Android build/Probe.apk
           ls -la build
       - uses: actions/upload-artifact@v4
         with:

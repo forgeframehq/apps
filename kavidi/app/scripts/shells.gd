@@ -15,6 +15,7 @@ const CAM_DISTANCE := 21.0
 const REST_Y := 0.475
 
 static var _clips := []
+static var _known := ""                     # what this phone can draw, once found out
 
 var _view: SubViewport
 var _cam: Camera3D
@@ -33,6 +34,7 @@ var _clip := {}
 var _faces: Array[bool] = []
 var _mirror := false
 var _busy := false
+var _flat: Array[Sprite2D] = []             # pictures standing in for the 3D shells, see _check_3d()
 
 
 func _ready() -> void:
@@ -106,6 +108,69 @@ func _ready() -> void:
 	for i in 4:
 		_pose[i] = _turned(c.frames[-1][i], i % 2 == 0, c.frames[-1][i])
 	_apply()
+	_check_3d()
+
+
+## Some phones cannot draw the 3D view and show nothing at all, without any error. Look once at what
+## came out; if it is empty, pictures of the shells follow the same recorded throw instead.
+func _check_3d() -> void:
+	if _known == "":
+		var found := "flat"
+		for way in ["3D", "3D without smoothing"]:
+			if way != "3D":
+				_view.msaa_3d = Viewport.MSAA_DISABLED
+			for i in 6:
+				await RenderingServer.frame_post_draw
+				if not is_inside_tree(): return
+			var seen: Image = _view.get_texture().get_image()
+			if seen and not seen.is_empty() and not seen.is_invisible():
+				found = way
+				break
+		_known = found
+		print("Shells drawn as: ", _known)
+	if _known == "flat":
+		use_flat()
+	elif _known != "3D":
+		_view.msaa_3d = Viewport.MSAA_DISABLED
+
+
+func use_flat() -> void:
+	_view.get_parent().hide()
+	_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for i in 4:
+		var shade := Sprite2D.new()
+		shade.texture = UI.tex("glow")
+		shade.modulate = Color(0.06, 0.02, 0.0, 0.8)
+		add_child(shade)
+		_flat.append(shade)
+	for i in 4:
+		var s := Sprite2D.new()
+		add_child(s)
+		_flat.append(s)
+	move_child(_sparks, -1)
+	_apply()
+
+
+func _apply_flat() -> void:
+	var per_unit := TRAY.x / UNITS_WIDE
+	for i in 4:
+		var t := _pose[i]
+		var at := _cam.unproject_position(t.origin)
+		var tip := _cam.unproject_position(t.origin + t.basis.x) - at
+		var lift := clampf((t.origin.y - REST_Y) / 5.0, 0.0, 1.0)
+		var s := _flat[4 + i]
+		var up := t.basis.y.dot(_cam.basis.z)       # the back faces us when positive, the mouth when negative
+		s.texture = UI.tex("shell_back" if up > 0 else "shell_mouth")
+		var wide := per_unit * 2.0 / s.texture.get_width() * (1.0 + lift * 0.3)
+		s.position = at
+		s.rotation = tip.angle()
+		s.scale = Vector2(wide * clampf(tip.length() / per_unit, 0.55, 1.15), wide * lerpf(0.78, 1.0, absf(up)))
+		if t.basis.z.dot(_cam.basis.y) > 0 and up > 0: s.scale.y *= -1
+		var sh := _flat[i]
+		sh.position = _cam.unproject_position(_shadows[i].position)
+		sh.rotation = -_shadows[i].rotation.y
+		sh.scale = Vector2(per_unit * 2.9, per_unit * 2.1) / sh.texture.get_size() * (1.0 + lift * 0.25)
+		sh.modulate.a = 0.9 - lift * 0.55
 
 
 func _build_scene() -> void:
@@ -291,6 +356,9 @@ func _go_gold() -> void:
 		tw.tween_property(m, "emission_energy_multiplier", 0.85, 0.15)
 		tw.tween_property(m, "emission_energy_multiplier", 0.0, 1.1)
 		tw.tween_callback(func(): m.emission_enabled = false)
+	for i in range(4, _flat.size()):
+		_flat[i].self_modulate = Color(1.7, 1.35, 0.7)
+		create_tween().tween_property(_flat[i], "self_modulate", Color.WHITE, 1.2)
 
 
 func _glow_to(a: float) -> void:
@@ -329,6 +397,8 @@ func _apply() -> void:
 		sh.rotation.y = -atan2(along.z, along.x)
 		sh.scale = Vector3.ONE * (1.0 + lift * 0.25)
 		sh.material_override.albedo_color.a = 0.95 - lift * 0.55
+	if not _flat.is_empty():
+		_apply_flat()
 
 
 ## Bright along the middle, nothing at the edges.
