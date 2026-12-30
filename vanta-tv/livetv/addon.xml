@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="script.vanta.livetv" name="Live TV" version="1.1.2" provider-name="Vanta">
+	<requires>
+		<import addon="xbmc.python" version="3.0.0"/>
+	</requires>
+	<extension point="xbmc.python.script" library="default.py">
+		<provides>video</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Live TV from your own playlists</summary>
+		<description lang="en_GB">Watch live TV, movies and series from playlists you add yourself. Supports Xtream Codes logins and M3U links, several named playlists, a programme guide, search, favourites and recently watched.</description>
+		<platform>all</platform>
+		<license>GPL-2.0-or-later</license>
+		<assets>
+			<icon>resources/livetv.png</icon>
+		</assets>
+	</extension>
+</addon>

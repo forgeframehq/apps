@@ -1,0 +1,502 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Home: a slim icon rail on the left, video addons and "get addons" rows on the right. -->
+<window>
+	<defaultcontrol>9100</defaultcontrol>
+	<onload>SetFocus(8100)</onload>
+	<backgroundcolor>kx_bg</backgroundcolor>
+	<controls>
+		<!-- backdrop -->
+		<control type="image">
+			<left>0</left>
+			<top>0</top>
+			<width>1920</width>
+			<height>1080</height>
+			<texture colordiffuse="kx_bg">vx/white.png</texture>
+		</control>
+		<control type="videowindow">
+			<left>0</left>
+			<top>0</top>
+			<width>1920</width>
+			<height>1080</height>
+			<visible>Player.HasVideo</visible>
+		</control>
+		<control type="image">
+			<left>0</left>
+			<top>0</top>
+			<width>1920</width>
+			<height>1080</height>
+			<texture colordiffuse="D80E0B1F">vx/white.png</texture>
+			<visible>Player.HasVideo</visible>
+		</control>
+
+		<!-- left rail -->
+		<control type="image">
+			<left>0</left>
+			<top>0</top>
+			<width>120</width>
+			<height>1080</height>
+			<texture colordiffuse="kx_rail">vx/white.png</texture>
+		</control>
+		<control type="image">
+			<left>8</left>
+			<top>40</top>
+			<width>104</width>
+			<height>76</height>
+			<aspectratio>keep</aspectratio>
+			<texture>vx/mark.png</texture>
+		</control>
+		<control type="grouplist" id="700">
+			<left>0</left>
+			<top>170</top>
+			<width>120</width>
+			<height>880</height>
+			<orientation>vertical</orientation>
+			<itemgap>6</itemgap>
+			<onright>2000</onright>
+			<onleft>noop</onleft>
+			<control type="button" id="701">
+				<width>120</width>
+				<height>104</height>
+				<label></label>
+				<texturefocus colordiffuse="kx_accent">vx/rail_home_fo.png</texturefocus>
+				<texturenofocus>vx/rail_home_nf.png</texturenofocus>
+				<onclick>SetFocus(2000)</onclick>
+			</control>
+			<control type="button" id="707">
+				<width>120</width>
+				<height>104</height>
+				<label></label>
+				<texturefocus colordiffuse="kx_accent">vx/rail_tv_fo.png</texturefocus>
+				<texturenofocus>vx/rail_tv_nf.png</texturenofocus>
+				<onclick>RunScript(script.vanta.livetv)</onclick>
+			</control>
+			<control type="button" id="702">
+				<width>120</width>
+				<height>104</height>
+				<label></label>
+				<texturefocus colordiffuse="kx_accent">vx/rail_search_fo.png</texturefocus>
+				<texturenofocus>vx/rail_search_nf.png</texturenofocus>
+				<onclick>ActivateWindow(addonbrowser,addons://search/,return)</onclick>
+			</control>
+			<control type="button" id="706">
+				<width>120</width>
+				<height>104</height>
+				<label></label>
+				<texturefocus colordiffuse="kx_accent">vx/rail_play_fo.png</texturefocus>
+				<texturenofocus>vx/rail_play_nf.png</texturenofocus>
+				<onclick>Fullscreen</onclick>
+				<visible>Player.HasMedia</visible>
+			</control>
+			<control type="button" id="704">
+				<width>120</width>
+				<height>104</height>
+				<label></label>
+				<texturefocus colordiffuse="kx_accent">vx/rail_settings_fo.png</texturefocus>
+				<texturenofocus>vx/rail_settings_nf.png</texturenofocus>
+				<onclick>ActivateWindow(settings)</onclick>
+			</control>
+			<control type="button" id="705">
+				<width>120</width>
+				<height>104</height>
+				<label></label>
+				<texturefocus colordiffuse="kx_accent">vx/rail_power_fo.png</texturefocus>
+				<texturenofocus>vx/rail_power_nf.png</texturenofocus>
+				<onclick>ActivateWindow(shutdownmenu)</onclick>
+			</control>
+		</control>
+
+		<!-- header -->
+		<control type="image">
+			<left>180</left>
+			<top>46</top>
+			<width>240</width>
+			<height>58</height>
+			<aspectratio align="left">keep</aspectratio>
+			<texture>vx/wordmark.png</texture>
+		</control>
+		<control type="label">
+			<right>70</right>
+			<top>44</top>
+			<width>400</width>
+			<height>60</height>
+			<align>right</align>
+			<aligny>center</aligny>
+			<font>font32_title</font>
+			<textcolor>kx_text_dim</textcolor>
+			<label>$INFO[System.Time]</label>
+		</control>
+		<!-- name of the focused rail button -->
+		<control type="label">
+			<left>440</left>
+			<top>44</top>
+			<width>800</width>
+			<height>60</height>
+			<aligny>center</aligny>
+			<font>font13</font>
+			<textcolor>kx_accent_soft</textcolor>
+			<label>$VAR[RailHint]</label>
+			<visible>ControlGroup(700).HasFocus</visible>
+		</control>
+
+		<!-- rows -->
+		<control type="group" id="2000">
+			<left>150</left>
+			<top>140</top>
+			<width>1770</width>
+			<height>920</height>
+			<defaultcontrol>9100</defaultcontrol>
+
+			<!-- row: installed video addons -->
+			<control type="group" id="8000">
+				<left>0</left>
+				<top>0</top>
+				<width>1770</width>
+				<height>470</height>
+				<visible>Integer.IsGreater(Container(8100).NumItems,0) | Container(8100).IsUpdating</visible>
+				<!-- details of the focused addon -->
+				<control type="label">
+					<left>30</left>
+					<top>408</top>
+					<width>1280</width>
+					<height>50</height>
+					<aligny>center</aligny>
+					<font>font12</font>
+					<textcolor>kx_text_dim</textcolor>
+					<scroll>true</scroll>
+					<label>[COLOR kx_accent]$INFO[Container(8100).ListItem.Label][/COLOR]$INFO[Container(8100).ListItem.AddonVersion,   v,]$INFO[Container(8100).ListItem.AddonSummary,   -   ,]</label>
+					<visible>Control.HasFocus(8100)</visible>
+				</control>
+				<control type="label">
+					<left>1330</left>
+					<top>408</top>
+					<width>370</width>
+					<height>50</height>
+					<align>right</align>
+					<aligny>center</aligny>
+					<font>font12</font>
+					<textcolor>kx_text_dim</textcolor>
+					<label>Hold OK for options</label>
+					<visible>Control.HasFocus(8100)</visible>
+				</control>
+				<control type="label">
+					<left>30</left>
+					<top>0</top>
+					<width>1200</width>
+					<height>60</height>
+					<aligny>center</aligny>
+					<font>font32_title</font>
+					<textcolor>FFFFFFFF</textcolor>
+					<label>Your video addons</label>
+				</control>
+				<control type="list" id="8100">
+					<left>0</left>
+					<top>70</top>
+					<width>1770</width>
+					<height>340</height>
+					<orientation>horizontal</orientation>
+					<onleft>700</onleft>
+					<onright>noop</onright>
+					<onup>noop</onup>
+					<ondown>9100</ondown>
+					<scrolltime tween="sine" easing="out">180</scrolltime>
+					<preloaditems>2</preloaditems>
+					<itemlayout width="290" height="340">
+						<control type="image">
+							<left>30</left>
+							<top>20</top>
+							<width>250</width>
+							<height>250</height>
+							<texture border="28" colordiffuse="kx_tile">vx/tile.png</texture>
+						</control>
+						<control type="image">
+							<left>30</left>
+							<top>20</top>
+							<width>250</width>
+							<height>250</height>
+							<texture border="28" colordiffuse="kx_edge">vx/edge.png</texture>
+						</control>
+						<control type="image">
+							<left>55</left>
+							<top>45</top>
+							<width>200</width>
+							<height>200</height>
+							<aspectratio>keep</aspectratio>
+							<texture fallback="DefaultAddon.png" background="true">$INFO[ListItem.Icon]</texture>
+						</control>
+						<control type="label">
+							<left>30</left>
+							<top>282</top>
+							<width>250</width>
+							<height>44</height>
+							<align>center</align>
+							<aligny>center</aligny>
+							<font>font12</font>
+							<textcolor>kx_text_dim</textcolor>
+							<label>$INFO[ListItem.Label]</label>
+						</control>
+					</itemlayout>
+					<focusedlayout width="290" height="340">
+						<control type="group">
+							<control type="image">
+								<left>30</left>
+								<top>20</top>
+								<width>250</width>
+								<height>250</height>
+								<texture border="28" colordiffuse="kx_tile_focus">vx/tile.png</texture>
+							</control>
+							<control type="image">
+								<left>55</left>
+								<top>45</top>
+								<width>200</width>
+								<height>200</height>
+								<aspectratio>keep</aspectratio>
+								<texture fallback="DefaultAddon.png" background="true">$INFO[ListItem.Icon]</texture>
+							</control>
+							<control type="image">
+								<left>30</left>
+								<top>20</top>
+								<width>250</width>
+								<height>250</height>
+								<texture border="28" colordiffuse="kx_accent">vx/ring.png</texture>
+								<visible>Control.HasFocus(8100)</visible>
+							</control>
+						</control>
+						<control type="label">
+							<left>20</left>
+							<top>290</top>
+							<width>270</width>
+							<height>44</height>
+							<align>center</align>
+							<aligny>center</aligny>
+							<font>font12</font>
+							<textcolor>FFFFFFFF</textcolor>
+							<scroll>true</scroll>
+							<label>$INFO[ListItem.Label]</label>
+						</control>
+					</focusedlayout>
+					<content target="videos" sortby="lastused" sortorder="descending" limit="40">addons://sources/video/</content>
+				</control>
+			</control>
+
+			<!-- shown instead of the row above while nothing is installed -->
+			<control type="group" id="8050">
+				<left>0</left>
+				<top>90</top>
+				<width>1770</width>
+				<height>250</height>
+				<visible>!Integer.IsGreater(Container(8100).NumItems,0) + !Container(8100).IsUpdating</visible>
+				<control type="image">
+					<left>30</left>
+					<top>0</top>
+					<width>1670</width>
+					<height>230</height>
+					<texture border="28" colordiffuse="kx_tile">vx/tile.png</texture>
+				</control>
+				<control type="label">
+					<left>80</left>
+					<top>40</top>
+					<width>1500</width>
+					<height>70</height>
+					<aligny>center</aligny>
+					<font>font45_title</font>
+					<textcolor>FFFFFFFF</textcolor>
+					<label>No video addons yet</label>
+				</control>
+				<control type="label">
+					<left>80</left>
+					<top>115</top>
+					<width>1500</width>
+					<height>60</height>
+					<aligny>center</aligny>
+					<font>font13</font>
+					<textcolor>kx_text_dim</textcolor>
+					<label>Pick "Install video addons" below. Everything you install shows up here.</label>
+				</control>
+			</control>
+
+			<!-- row: get addons -->
+			<control type="group" id="9001">
+				<left>0</left>
+				<top>490</top>
+				<width>1770</width>
+				<height>400</height>
+				<control type="label">
+					<left>30</left>
+					<top>0</top>
+					<width>1200</width>
+					<height>60</height>
+					<aligny>center</aligny>
+					<font>font32_title</font>
+					<textcolor>FFFFFFFF</textcolor>
+					<label>Live TV and addons</label>
+				</control>
+				<control type="list" id="9100">
+					<left>0</left>
+					<top>70</top>
+					<width>1770</width>
+					<height>320</height>
+					<orientation>horizontal</orientation>
+					<onleft>700</onleft>
+					<onright>noop</onright>
+					<onup>8100</onup>
+					<ondown>noop</ondown>
+					<scrolltime tween="sine" easing="out">180</scrolltime>
+					<itemlayout width="400" height="320">
+						<control type="image">
+							<left>30</left>
+							<top>20</top>
+							<width>360</width>
+							<height>260</height>
+							<texture border="28" colordiffuse="kx_tile">vx/tile.png</texture>
+						</control>
+						<control type="image">
+							<left>30</left>
+							<top>20</top>
+							<width>360</width>
+							<height>260</height>
+							<texture border="28" colordiffuse="kx_edge">vx/edge.png</texture>
+						</control>
+						<control type="image">
+							<left>62</left>
+							<top>50</top>
+							<width>84</width>
+							<height>84</height>
+							<texture colordiffuse="kx_accent_soft">$INFO[ListItem.Icon]</texture>
+						</control>
+						<control type="label">
+							<left>62</left>
+							<top>150</top>
+							<width>300</width>
+							<height>50</height>
+							<aligny>center</aligny>
+							<font>font13</font>
+							<textcolor>FFFFFFFF</textcolor>
+							<label>$INFO[ListItem.Label]</label>
+						</control>
+						<control type="label">
+							<left>62</left>
+							<top>200</top>
+							<width>300</width>
+							<height>44</height>
+							<aligny>center</aligny>
+							<font>font12</font>
+							<textcolor>kx_text_dim</textcolor>
+							<label>$INFO[ListItem.Label2]</label>
+						</control>
+					</itemlayout>
+					<focusedlayout width="400" height="320">
+						<control type="group">
+							<control type="image">
+								<left>30</left>
+								<top>20</top>
+								<width>360</width>
+								<height>260</height>
+								<texture border="28" colordiffuse="kx_tile">vx/tile.png</texture>
+								<visible>!Control.HasFocus(9100)</visible>
+							</control>
+							<control type="image">
+								<left>30</left>
+								<top>20</top>
+								<width>360</width>
+								<height>260</height>
+								<texture border="28" colordiffuse="kx_tile_focus">vx/tile.png</texture>
+								<visible>Control.HasFocus(9100)</visible>
+							</control>
+							<control type="image">
+								<left>30</left>
+								<top>20</top>
+								<width>360</width>
+								<height>260</height>
+								<texture border="28" colordiffuse="kx_accent">vx/ring.png</texture>
+								<visible>Control.HasFocus(9100)</visible>
+							</control>
+							<control type="image">
+								<left>62</left>
+								<top>50</top>
+								<width>84</width>
+								<height>84</height>
+								<texture colordiffuse="kx_accent">$INFO[ListItem.Icon]</texture>
+							</control>
+							<control type="label">
+								<left>62</left>
+								<top>150</top>
+								<width>300</width>
+								<height>50</height>
+								<aligny>center</aligny>
+								<font>font13</font>
+								<textcolor>FFFFFFFF</textcolor>
+								<label>$INFO[ListItem.Label]</label>
+							</control>
+							<control type="label">
+								<left>62</left>
+								<top>200</top>
+								<width>300</width>
+								<height>44</height>
+								<aligny>center</aligny>
+								<font>font12</font>
+								<textcolor>kx_text_dim</textcolor>
+								<label>$INFO[ListItem.Label2]</label>
+							</control>
+						</control>
+					</focusedlayout>
+					<content>
+						<item>
+							<label>Live TV</label>
+							<label2>Channels, movies, series</label2>
+							<icon>vx/ic_tv.png</icon>
+							<onclick>RunScript(script.vanta.livetv)</onclick>
+						</item>
+						<item>
+							<label>Install video addons</label>
+							<label2>Official catalog</label2>
+							<icon>vx/ic_download.png</icon>
+							<onclick>ActivateWindow(addonbrowser,addons://all/xbmc.addon.video,return)</onclick>
+						</item>
+						<item>
+							<label>Search addons</label>
+							<label2>Find one by name</label2>
+							<icon>vx/ic_search.png</icon>
+							<onclick>ActivateWindow(addonbrowser,addons://search/,return)</onclick>
+						</item>
+						<item>
+							<label>Install from zip</label>
+							<label2>Your own addon or repo</label2>
+							<icon>vx/ic_zip.png</icon>
+							<onclick>InstallFromZip</onclick>
+						</item>
+						<item>
+							<label>From a repository</label>
+							<label2>Repos you have added</label2>
+							<icon>vx/ic_repo.png</icon>
+							<onclick>ActivateWindow(addonbrowser,addons://repos/,return)</onclick>
+						</item>
+						<item>
+							<label>Add a source</label>
+							<label2>Web or network location</label2>
+							<icon>vx/ic_source.png</icon>
+							<onclick>ActivateWindow(filemanager)</onclick>
+						</item>
+						<item>
+							<label>Updates</label>
+							<label2>$VAR[UpdatesHint]</label2>
+							<icon>vx/ic_update.png</icon>
+							<onclick>ActivateWindow(addonbrowser,addons://outdated/,return)</onclick>
+						</item>
+						<item>
+							<label>Manage addons</label>
+							<label2>Settings and uninstall</label2>
+							<icon>vx/ic_manage.png</icon>
+							<onclick>ActivateWindow(addonbrowser,addons://user/,return)</onclick>
+						</item>
+						<item>
+							<label>Colours</label>
+							<label2>Skin, then Colours</label2>
+							<icon>vx/ic_settings.png</icon>
+							<onclick>ActivateWindow(interfacesettings)</onclick>
+						</item>
+					</content>
+				</control>
+			</control>
+		</control>
+	</controls>
+</window>
