@@ -24,8 +24,13 @@ Classic is 4 pieces each, Blitz 2, on either board with the same rules. Each pla
 ```bash
 godot --headless --path app -s tests/test_rules.gd -- 6                                   # whole games on the rules alone
 godot --headless --fixed-fps 30 --path app res://tests/play.tscn -- --nosplash 4 5 1      # a whole game by tapping the real screens
+app/tests/net.sh godot 5 blitz      # three phones in one room, one of them losing its line; all must see the same game
 xvfb-run godot --path app --rendering-driver opengl3 --resolution 540x1200 res://tests/shots.tscn -- --nosplash OUT   # pictures + clipped text check
 ```
 
 Run the last one at 540x960, 540x1260, 720x960 and 600x700 too before every push that touches a screen. A foldable or tablet
 gets the same upright column in the middle with the background filling the sides.
+
+## Several phones
+
+Phones on one Wi-Fi play together without a server (`scripts/net.gd`). The host's phone listens on TCP 47777 (WebSocket, JSON) and throws the shells, checks every move and plays for anyone who is away. The room code is the host's Wi-Fi address in consonants, 4 letters for 192.168.x.x and 6 for 10.x or 172.16-31.x, so joining by code needs no lookup. Rooms are also announced by UDP broadcast on 47778 for the list on the join page. Phones must have the same `Net.VERSION`: raise it whenever the messages or the rules change.

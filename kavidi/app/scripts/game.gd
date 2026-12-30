@@ -22,6 +22,9 @@ var _banner: Control
 var _hint: Control
 var _armed := false               # a person may throw now
 var _holding := false
+var net := false                  # played from several phones: Net says what is thrown and moved
+var pending := 0                  # joined between a throw and its move: the number already thrown
+var _link: Control
 var _quiet := 0.0                 # seconds before the phone can be shaken again
 
 signal _go
@@ -30,6 +33,10 @@ signal _go
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_PASS
 	_build()
+	if net:
+		Net.room_changed.connect(_on_room)
+		Net.link_changed.connect(_on_link)
+		_on_room()
 	_run()
 
 
@@ -138,6 +145,8 @@ func _build() -> void:
 
 ## Whose arrows to draw: the person playing, or on a computer's turn the only person there is.
 func _guide(s: int) -> int:
+	if net:
+		return _my_seat()
 	if not player(s).cpu:
 		return s
 	for p in players:
@@ -146,10 +155,22 @@ func _guide(s: int) -> int:
 	return -1
 
 
+## The seat this phone plays when there are several phones, or -1.
+func _my_seat() -> int:
+	for p in players:
+		if p.get("mine", false):
+			return p.seat
+	return -1
+
+
 ## A piece is held to see its way: say what still keeps it out.
 func _on_peek(_s: int, locked: bool) -> void:
-	if not locked:
-		return
+	if locked:
+		_note("Capture a piece first to go inside")
+
+
+## A line of words above the board for a moment.
+func _note(text: String) -> void:
 	if is_instance_valid(_hint):
 		_hint.queue_free()
 	var box := PanelContainer.new()
@@ -159,7 +180,7 @@ func _on_peek(_s: int, locked: bool) -> void:
 	st.content_margin_right = 40
 	box.add_theme_stylebox_override("panel", st)
 	box.mouse_filter = MOUSE_FILTER_IGNORE
-	box.add_child(UI.label("Capture a piece first to go inside", 38, UI.CREAM, "bold"))
+	box.add_child(UI.label(text, 38, UI.CREAM, "bold"))
 	_banner.add_child(box)
 	box.size = box.get_combined_minimum_size()
 	box.position = Vector2(540 - box.size.x / 2, _board.position.y - 112)
@@ -179,13 +200,15 @@ func _run() -> void:
 		for k in _chips:
 			_chips[k].set_active(k == s)
 		_board.show_track(_guide(s))
-		Prefs.save_game(to_save())
+		if not net:
+			Prefs.save_game(to_save())
 		var more := await _throw_and_move(s)
 		if not is_inside_tree(): return
 		if rules.winner < 0 and not more:
 			rules.next_turn()
 	if is_inside_tree():
-		Prefs.clear_game()
+		if not net:
+			Prefs.clear_game()
 		await get_tree().create_timer(0.5).timeout
 		if is_inside_tree():
 			_finish()
@@ -194,8 +217,17 @@ func _run() -> void:
 ## Plays one throw. Returns true if the same side throws again.
 func _throw_and_move(s: int) -> bool:
 	var p := player(s)
-	var faces := rules.throw_shells()
-	if p.cpu:
+	var faces: Array[bool] = []
+	if pending:
+		return await _move_from(s, pending)
+	if net:
+		faces = await _throw_from_net(s, p)
+		if faces.is_empty(): return false
+	else:
+		faces = rules.throw_shells()
+	if net:
+		pass
+	elif p.cpu:
 		_say("%s is throwing" % p.name)
 		await _wait(0.45)
 		if not is_inside_tree(): return false
@@ -218,7 +250,14 @@ func _throw_and_move(s: int) -> bool:
 	if bust:
 		await _lose_turn(value, p)
 		return false
+	return await _move_from(s, value)
 
+
+## The second half of a throw: choose a piece, move it, say what happened. True if the side throws again.
+func _move_from(s: int, value: int) -> bool:
+	pending = 0
+	var p := player(s)
+	var golden := Rules.throws_again(value)
 	var opts := rules.moves(s, value)
 	_show_result(value, opts)
 	if opts.is_empty():
@@ -226,7 +265,10 @@ func _throw_and_move(s: int) -> bool:
 		await _wait(0.85)
 		return golden
 	var move := opts[0]
-	if p.cpu:
+	if net:
+		move = await _move_from_net(s, p, opts, value)
+		if move.is_empty(): return false
+	elif p.cpu:
 		_say("%s moves %d" % [p.name, value])
 		_board.offer(s, opts)
 		move = rules.choose(s, opts, level)
@@ -259,6 +301,128 @@ func _throw_and_move(s: int) -> bool:
 		_say("No capture yet: one more lap")
 		await _wait(0.9)
 	return ev.again
+
+
+# --- several phones ------------------------------------------------------
+
+## Waits for this side's throw. On our own turn the button asks the host for it.
+func _throw_from_net(s: int, p: Dictionary) -> Array[bool]:
+	var none: Array[bool] = []
+	if p.mine:
+		_ask(p)
+		while _armed and not Net.has_event():
+			await get_tree().process_frame
+			if not is_inside_tree(): return none
+		_armed = false
+		if not Net.has_event():
+			Net.ask_throw()
+		_say("Shaking...")
+	else:
+		_say("Waiting for %s" % p.name)
+	var m := await _next(["throw"], s)
+	if m.is_empty(): return none
+	if m.was != rules.stamp():
+		Net.sync()
+		await _forever()
+		return none
+	var faces: Array[bool] = []
+	for f in m.faces:
+		faces.append(bool(f))
+	_shells.gather(faces)
+	if p.mine:
+		while _holding:
+			await get_tree().process_frame
+			if not is_inside_tree(): return none
+		_say("Rolling...")
+	else:
+		_say("%s is throwing" % p.name)
+		await get_tree().create_timer(0.35).timeout
+		if not is_inside_tree(): return none
+	return faces
+
+
+func _move_from_net(s: int, p: Dictionary, opts: Array[Dictionary], value: int) -> Dictionary:
+	_board.offer(s, opts)
+	if opts.size() == 1:
+		if p.mine:
+			_say("Move %d" % value if opts[0].from > 0 else "A piece comes in!")
+		else:
+			_say("%s moves %d" % [p.name, value])
+		await get_tree().create_timer(0.5).timeout
+		if not is_inside_tree(): return {}
+	elif p.mine:
+		_say("Tap a glowing piece")
+		var picked := []
+		var on_pick := func(m): picked.append(m)
+		_board.chosen.connect(on_pick)
+		while picked.is_empty() and not Net.has_event():
+			await get_tree().process_frame
+			if not is_inside_tree(): return {}
+		_board.chosen.disconnect(on_pick)
+		if not Net.has_event():
+			Net.ask_move(picked[0].piece)
+			_board.clear_offer()
+	else:
+		_say("%s is choosing" % p.name)
+	var m := await _next(["move"], s)
+	if m.is_empty(): return {}
+	for o in opts:
+		if o.piece == int(m.piece):
+			return o
+	Net.sync()
+	await _forever()
+	return {}
+
+
+## The next message for this screen. One that does not fit means we are out of step: ask for the whole game.
+func _next(kinds: Array, s: int) -> Dictionary:
+	while not Net.has_event():
+		await get_tree().process_frame
+		if not is_inside_tree(): return {}
+	var m := Net.next_event()
+	if m.t in kinds and int(m.s) == s:
+		return m
+	Net.sync()
+	await _forever()
+	return {}
+
+
+## The host is about to send the game again, which replaces this screen.
+func _forever() -> void:
+	while is_inside_tree():
+		await get_tree().process_frame
+
+
+func _on_room() -> void:
+	for p in players:
+		var away: bool = not Net.is_on(p.n) and not p.mine
+		if away != p.cpu:
+			p.cpu = away
+			if rules.winner < 0:
+				_note("%s left, the computer plays" % p.name if away else "%s is back" % p.name)
+
+
+func _on_link(ok: bool) -> void:
+	if is_instance_valid(_link):
+		_link.queue_free()
+	if ok:
+		return
+	_link = Control.new()
+	_link.size = size
+	_link.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_link)
+	var p := UI.panel(Vector2(50, 40))
+	p.custom_minimum_size.x = 820
+	_link.add_child(p)
+	var col := UI.column(18)
+	p.add_child(col)
+	var a := UI.label("Lost the room", 60, UI.GOLD, "head")
+	a.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(a)
+	var b := UI.para("Trying to reach %s's phone again. Kavidi must stay open on it." % Net.host_name(), 38)
+	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(b)
+	p.position = Vector2(130, _board.position.y + 330)
 
 
 ## The third 4 or 8 in a row: the pieces go back to where they stood before the three throws.
@@ -433,10 +597,16 @@ func _finish() -> void:
 		l.clip_text = true
 		col.add_child(l)
 	col.add_child(Control.new())
-	var more := UI.pill("Play again")
-	more.pressed.connect(func(): again.emit())
-	col.add_child(more)
-	var menu := UI.pill("Main menu", false)
+	if net and not Net.hosting:
+		var w := UI.label("%s can start the next game" % Net.host_name(), 40, UI.CREAM, "bold", 10)
+		w.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		w.clip_text = true
+		col.add_child(w)
+	else:
+		var more := UI.pill("Play again")
+		more.pressed.connect(func(): again.emit())
+		col.add_child(more)
+	var menu := UI.pill("Back to the room" if net else "Main menu", false)
 	menu.pressed.connect(func(): left.emit())
 	col.add_child(menu)
 	col.modulate.a = 0

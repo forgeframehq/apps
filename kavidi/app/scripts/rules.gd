@@ -277,6 +277,11 @@ func _danger(s: int, step: int) -> float:
 	return minf(chance, 1.0) * (8.0 + step * 0.6)
 
 
+## Two phones showing the same game have the same stamp.
+func stamp() -> String:
+	return JSON.stringify([seats.map(func(s): return pos[s]), seats.map(func(s): return captured_once[s]), turn, big_run])
+
+
 # --- saving --------------------------------------------------------------
 
 func to_save() -> Dictionary:

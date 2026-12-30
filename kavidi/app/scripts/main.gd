@@ -26,6 +26,8 @@ var _screen: Control
 var _over: Control                # panels on top of the screen
 var _name := ""
 var _setup_cpu := true
+var _was_in := false               # we got into the room we asked for
+var _found: VBoxContainer          # rooms on this Wi-Fi, on the join page
 var _picking := 0                  # the player whose colours are open on the set-up page
 
 
@@ -53,6 +55,17 @@ func _ready() -> void:
 	_stage = Stage.new()
 	_stage.owner_main = self
 	add_child(_stage)
+	Net.room_changed.connect(_on_room_changed)
+	Net.nearby_changed.connect(func(): if _name == "join": _fill_nearby())
+	Net.game_opened.connect(_open_net_game)
+	Net.game_missed.connect(func():
+		if _name == "game" and (_screen as GameScreen).rules.winner < 0:
+			show_room()
+			_tell("Welcome back", "The game ended while this phone was away."))
+	Net.closed.connect(func(why):
+		if _was_in: show_together()
+		else: show_join()
+		if why: _tell("Room closed" if _was_in else "Could not join", why))
 	get_viewport().size_changed.connect(_fit)
 	_fit()
 	if OS.get_cmdline_user_args().has("--nosplash"):
@@ -169,9 +182,7 @@ func show_title() -> void:
 		show_setup())
 	col.add_child(cpu)
 	var fr := _menu_button("Play with Friends", "friends", false)
-	fr.pressed.connect(func():
-		_setup_cpu = false
-		show_setup())
+	fr.pressed.connect(show_together)
 	col.add_child(fr)
 	if saved.is_empty():
 		var on := _menu_button("Online: coming soon", "globe", false)
@@ -269,7 +280,7 @@ func _section(col: VBoxContainer, title: String) -> VBoxContainer:
 
 
 func show_setup() -> void:
-	var col := _scroll_page("setup", "Play vs Computer" if _setup_cpu else "Play with Friends", show_title, 176)
+	var col := _scroll_page("setup", "Play vs Computer" if _setup_cpu else "Pass and Play", show_title if _setup_cpu else show_together, 176)
 	var sz := _section(col, "Game")
 	sz.add_child(UI.segments([[5, "5 × 5 quick"], [7, "7 × 7 long"]], Prefs.v.board_size, func(n):
 		Prefs.put("board_size", n)
@@ -310,21 +321,7 @@ func _fill_names(box: VBoxContainer) -> void:
 			r.add_child(l)
 			r.add_child(UI.label("" if i == 0 else "Computer", 32, Color(UI.CREAM, 0.65)))
 		else:
-			var e := LineEdit.new()
-			e.text = list[i].name
-			e.max_length = 14
-			e.size_flags_horizontal = SIZE_EXPAND_FILL
-			e.custom_minimum_size.y = 88
-			e.select_all_on_focus = true
-			e.add_theme_font_override("font", UI.font("body"))
-			e.add_theme_font_size_override("font_size", 42)
-			e.add_theme_color_override("font_color", UI.CREAM)
-			var sb := UI.flat(Color("06282a"), 20, 3, Color(UI.GOLD, 0.6))
-			sb.content_margin_left = 26
-			sb.content_margin_right = 26
-			e.add_theme_stylebox_override("normal", sb)
-			e.add_theme_stylebox_override("focus", UI.flat(Color(0, 0, 0, 0), 20, 4))
-			e.right_icon = load("res://assets/icons/pencil.svg")
+			var e := _edit(list[i].name)
 			e.text_changed.connect(func(t: String):
 				var names: Array = Prefs.v.names.duplicate()
 				names[i] = t.strip_edges() if t.strip_edges() else "Player %d" % (i + 1)
@@ -367,6 +364,226 @@ func _piece_button(key: String, on: bool, side: float, says: String) -> Button:
 	b.add_child(p)
 	b.pressed.connect(func(): Sfx.play("tap"))
 	return b
+
+
+func _edit(text: String, hint := "") -> LineEdit:
+	var e := LineEdit.new()
+	e.text = text
+	e.placeholder_text = hint
+	e.max_length = 14
+	e.size_flags_horizontal = SIZE_EXPAND_FILL
+	e.custom_minimum_size.y = 88
+	e.select_all_on_focus = true
+	e.add_theme_font_override("font", UI.font("body"))
+	e.add_theme_font_size_override("font_size", 42)
+	e.add_theme_color_override("font_color", UI.CREAM)
+	e.add_theme_color_override("font_placeholder_color", Color(UI.CREAM, 0.45))
+	var sb := UI.flat(Color("06282a"), 20, 3, Color(UI.GOLD, 0.6))
+	sb.content_margin_left = 26
+	sb.content_margin_right = 26
+	e.add_theme_stylebox_override("normal", sb)
+	e.add_theme_stylebox_override("focus", UI.flat(Color(0, 0, 0, 0), 20, 4))
+	e.right_icon = load("res://assets/icons/pencil.svg")
+	return e
+
+
+# --- friends: several phones on one Wi-Fi, or one phone passed round -------
+
+func show_together() -> void:
+	Net.listen(false)
+	var col := _scroll_page("together", "Play with Friends", show_title)
+	var a := _section(col, "Each on their own phone")
+	a.add_child(UI.para("2 to 4 phones on the same Wi-Fi. One makes a room, the others join it.", 36))
+	var me := _edit(Prefs.v.nick, "Your name")
+	me.text_changed.connect(func(t): Prefs.put("nick", Net.clean_name(t)))
+	a.add_child(me)
+	var go := func(then: Callable):
+		if Prefs.v.nick == "":
+			me.placeholder_text = "Type your name first"
+			me.grab_focus()
+		else:
+			then.call()
+	var make := UI.pill("Make a room")
+	make.pressed.connect(go.bind(func():
+		var why: String = Net.host()
+		if why: _tell("No room yet", why)
+		else: show_room()))
+	a.add_child(make)
+	var join := UI.pill("Join a room", false)
+	join.pressed.connect(go.bind(show_join))
+	a.add_child(join)
+	var b := _section(col, "All on this phone")
+	b.add_child(UI.para("Take turns and pass the phone round.", 36))
+	var pass_ := UI.pill("Pass and Play", false)
+	pass_.pressed.connect(func():
+		_setup_cpu = false
+		show_setup())
+	b.add_child(pass_)
+
+
+func show_join() -> void:
+	Net.listen(true)
+	var col := _scroll_page("join", "Join a Room", show_together)
+	_found = _section(col, "Rooms on this Wi-Fi")
+	_fill_nearby()
+	var b := _section(col, "Or type the room code")
+	var e := _edit("", "CODE")
+	e.max_length = 6
+	e.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	e.right_icon = null
+	e.custom_minimum_size.y = 130
+	e.add_theme_font_size_override("font_size", 76)
+	e.text_changed.connect(func(t: String):
+		var at := e.caret_column
+		e.text = t.to_upper()
+		e.caret_column = at)
+	b.add_child(e)
+	var go := UI.pill("Join")
+	var try := func():
+		var to: String = Net.address_of(e.text)
+		if to: _join(to)
+		else: _tell("Check the code", "That is not a room code. It is the 4 or 6 letters shown on the phone that made the room.")
+	go.pressed.connect(try)
+	e.text_submitted.connect(func(_t): try.call())
+	b.add_child(go)
+
+
+func _fill_nearby() -> void:
+	for c in _found.get_children().slice(1):
+		_found.remove_child(c)
+		c.queue_free()
+	if Net.nearby.is_empty():
+		_found.add_child(UI.para("Looking for rooms...", 38, Color(UI.CREAM, 0.75)))
+	for at in Net.nearby:
+		var r: Dictionary = Net.nearby[at]
+		var b := UI.pill("%s: %s" % [r.name, "playing" if r.playing else "%d of 4 in" % r.count], not r.playing, 46)
+		b.pressed.connect(_join.bind(at))
+		_found.add_child(b)
+
+
+func _join(address: String) -> void:
+	_was_in = false
+	Net.join(address)
+	_dialog("Joining...", "Looking for the room.", [["Cancel", func():
+		Net.leave()
+		close_over()]])
+
+
+## The waiting room. Whoever made it chooses the game and starts; everybody picks a colour.
+func show_room() -> void:
+	Net.listen(false)
+	_was_in = true
+	var col := _scroll_page("room", "Room", _leave_room, 176)
+	var top := _section(col, "")
+	var t := UI.label("Room code", 38, Color(UI.CREAM, 0.8))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top.add_child(t)
+	var c := UI.label(" ".join(Net.code.split("")), 130, UI.GOLD, "head")
+	c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top.add_child(c)
+	var h := UI.para("On the other phones: Play with Friends, Join a room. Same Wi-Fi, same version of Kavidi.", 32, Color(UI.CREAM, 0.8))
+	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top.add_child(h)
+
+	var who := _section(col, "Players: %d of 4" % Net.members.size())
+	var mine := ""
+	for m in Net.members:
+		var r := UI.row(24)
+		r.add_child(UI.picture(UI.piece_in(m.color), Vector2(84, 84)))
+		var l := UI.label(m.name, 42)
+		l.size_flags_horizontal = SIZE_EXPAND_FILL
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		r.add_child(l)
+		var note := "You" if m.n == Net.me else "Made the room" if m.n == 0 else ""
+		r.add_child(UI.label(note, 32, Color(UI.CREAM, 0.65)))
+		who.add_child(r)
+		if m.n == Net.me:
+			mine = m.color
+	who.add_child(UI.label("Your colour", 34, Color(UI.CREAM, 0.75)))
+	var row := UI.row(10)
+	for key in UI.COLORS:
+		var b := _piece_button(key, key == mine, 112, key.capitalize())
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		if key != mine and Net.members.any(func(m): return m.color == key):
+			b.get_child(0).modulate.a = 0.25
+			b.disabled = true
+		b.pressed.connect(func(): Net.ask_color(key))
+		row.add_child(b)
+	who.add_child(row)
+
+	var g := _section(col, "Game")
+	if Net.hosting:
+		g.add_child(UI.segments([[5, "5 × 5 quick"], [7, "7 × 7 long"]], Net.board_size, func(n):
+			Prefs.put("board_size", n)
+			Net.set_game(n, Net.blitz)))
+		g.add_child(UI.segments([[false, "Classic: 4 pieces"], [true, "Blitz: 2 pieces"]], Net.blitz, func(on):
+			Prefs.put("blitz", on)
+			Net.set_game(Net.board_size, on)))
+	else:
+		g.add_child(UI.label("%d × %d board, %s" % [Net.board_size, Net.board_size, "Blitz: 2 pieces" if Net.blitz else "Classic: 4 pieces"], 40))
+	var start := UI.pill("Start Game", true, 64)
+	if not Net.hosting:
+		start.text = "Waiting for %s" % Net.host_name()
+		start.disabled = true
+		start.add_theme_font_size_override("font_size", 40)
+	elif not Net.can_start():
+		start.text = "Waiting for players"
+		start.disabled = true
+		start.add_theme_font_size_override("font_size", 50)
+	start.pressed.connect(Net.start)
+	_place(_screen, start, Rect2(80, _stage.size.y - 158, 920, 128))
+
+
+func _on_room_changed() -> void:
+	if _name == "room":
+		(func(): if _name == "room": _refresh_page()).call_deferred()
+	elif _name != "game" and Net.in_room and not Net.hosting:
+		show_room()
+
+
+func _leave_room() -> void:
+	if Net.hosting and Net.members.size() > 1:
+		_dialog("Close the room?", "Everybody else will be sent out of it.", [["Stay", close_over], ["Close the room", _out_of_room]])
+	else:
+		_out_of_room()
+
+
+func _out_of_room() -> void:
+	Net.leave()
+	show_together()
+
+
+func _open_net_game(r: Rules, list: Array, pending: int) -> void:
+	_was_in = true
+	UI.seat_colors_from(list)
+	var g := GameScreen.new()
+	g.rules = r
+	g.players = list
+	g.net = true
+	g.pending = pending
+	g.left.connect(show_room)
+	g.again.connect(Net.start)
+	if _name != "game":
+		Prefs.next_background()
+	_swap("game", g)
+
+
+func _tell(title: String, text: String) -> void:
+	_dialog(title, text, [["OK", close_over]])
+
+
+## A box over the page: [[button, what it does]...], the first one gold.
+func _dialog(title: String, text: String, buttons: Array) -> void:
+	close_over()
+	var col := _box(title)
+	var p := UI.para(text, 40)
+	p.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(p)
+	for b in buttons:
+		var q := UI.pill(b[0], b == buttons[0])
+		q.pressed.connect(b[1])
+		col.add_child(q)
 
 
 func _players() -> Array:
@@ -532,6 +749,10 @@ func _open_game(r: Rules, list: Array, level: int) -> void:
 ## The window changed shape (a foldable opened, split screen): lay the same game out again.
 func _rebuild_game() -> void:
 	var g := _screen as GameScreen
+	if g.net:
+		if g.rules.winner < 0 and not is_equal_approx(g.size.y, _stage.size.y):
+			Net.sync()
+		return
 	if g.rules.winner < 0 and not is_equal_approx(g.size.y, _stage.size.y):
 		_open_game(Rules.from_save(Prefs.load_game().rules) if not Prefs.load_game().is_empty() else g.rules, g.players, g.level)
 
@@ -546,6 +767,25 @@ func close_over() -> void:
 func open_pause() -> void:
 	if _over or (_screen as GameScreen).rules.winner >= 0:
 		return
+	var net: bool = (_screen as GameScreen).net
+	var col := _box("Menu" if net else "Paused")
+	col.add_child(UI.toggle("Sound", "sound"))
+	col.add_child(UI.toggle("Vibration", "vibrate"))
+	col.add_child(UI.toggle("Quick roll", "quick_roll"))
+	var go := UI.pill("Resume")
+	go.pressed.connect(close_over)
+	col.add_child(go)
+	var out := UI.pill("Leave the game" if net else "Save and leave", false)
+	out.pressed.connect(_out_of_room if net else show_title)
+	col.add_child(out)
+	if net:
+		return            # the others play on
+	Sfx.rattle(false)
+	get_tree().paused = true
+
+
+## A dimmed page with an empty panel in the middle; returns the column to fill.
+func _box(title: String) -> VBoxContainer:
 	_over = Control.new()
 	_over.process_mode = Node.PROCESS_MODE_ALWAYS
 	_over.size = _stage.size
@@ -563,20 +803,10 @@ func open_pause() -> void:
 	hold.add_child(p)
 	var col := UI.column(26)
 	p.add_child(col)
-	var t := UI.label("Paused", 80, UI.GOLD, "head")
+	var t := UI.label(title, 80 if title.length() < 14 else 62, UI.GOLD, "head")
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(t)
-	col.add_child(UI.toggle("Sound", "sound"))
-	col.add_child(UI.toggle("Vibration", "vibrate"))
-	col.add_child(UI.toggle("Quick roll", "quick_roll"))
-	var go := UI.pill("Resume")
-	go.pressed.connect(close_over)
-	col.add_child(go)
-	var out := UI.pill("Save and leave", false)
-	out.pressed.connect(show_title)
-	col.add_child(out)
-	Sfx.rattle(false)
-	get_tree().paused = true
+	return col
 
 
 func _notification(what: int) -> void:
@@ -585,10 +815,15 @@ func _notification(what: int) -> void:
 			"title": get_tree().quit()
 			"game":
 				if _over: close_over()
-				elif (_screen as GameScreen).rules.winner >= 0: show_title()
+				elif (_screen as GameScreen).rules.winner >= 0: (_screen as GameScreen).left.emit()
 				else: open_pause()
 			"licences": show_settings()
+			"join": show_together()
+			"room":
+				if _over: close_over()
+				else: _leave_room()
+			"setup": show_title() if _setup_cpu else show_together()
 			"splash": pass
 			_: show_title()
-	elif what == NOTIFICATION_APPLICATION_PAUSED and _name == "game" and not _over:
+	elif what == NOTIFICATION_APPLICATION_PAUSED and _name == "game" and not _over and not (_screen as GameScreen).net:
 		open_pause()

@@ -22,6 +22,17 @@ for n in 1 2 3 4 5 6; do
 done
 snap 6-later
 adb shell input keyevent 4; sleep 2; snap 7-back
+# a room for several phones: this computer joins it as the second phone
+adb shell am force-stop $APP
+adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 >/dev/null
+sleep 14
+tap 50 90; sleep 3
+tap 40 24; sleep 2; adb shell input text Emu; sleep 1; snap 8-friends
+tap 50 29; sleep 4; snap 9-room
+adb forward tcp:47777 tcp:47777
+timeout 90 python3 "$(dirname "$0")/knock.py" adb shell input tap $((W / 2)) $((H * 96 / 100)) > "$OUT/knock.txt" 2>&1; cat "$OUT/knock.txt"
+snap 10-shared-game
+adb shell ip addr > "$OUT/addresses.txt" 2>&1
 adb logcat -d > "$OUT/logcat.txt"
 grep -E "godot|Godot|AndroidRuntime|FATAL" "$OUT/logcat.txt" | tail -200 > "$OUT/godot-log.txt"
 if ! adb shell pidof $APP; then echo "The app is no longer running"; exit 1; fi
@@ -29,4 +40,5 @@ if grep -E "SCRIPT ERROR|SHADER ERROR|linking failed|failed to compile|Parse Err
 # the taps are at fixed places: make sure the first ones really opened a game
 if cmp -s "$OUT/3-setup.png" "$OUT/4-game.png"; then echo "The game did not start"; exit 1; fi
 grep "Shells drawn as" "$OUT/godot-log.txt" || { echo "The tray never reported in"; exit 1; }
+grep -q "KNOCK OK" "$OUT/knock.txt" || { echo "Nobody could join the room"; exit 1; }
 echo "Emulator run OK"

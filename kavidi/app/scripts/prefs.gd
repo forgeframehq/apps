@@ -15,6 +15,7 @@ var v := {
 	"sound": true, "vibrate": true, "quick_roll": false, "shake_phone": false,
 	"board_size": 5, "blitz": false, "arrows": true,
 	"players_cpu": 2, "players_friends": 2, "level": 1,
+	"nick": "", "phone": "",
 	"names": ["Player 1", "Player 2", "Player 3", "Player 4"],
 	"colors": COLORS,
 }
@@ -35,6 +36,13 @@ func _ready() -> void:
 	if v.colors.size() != 4 or not v.colors.all(func(c): return UI.COLORS.has(c) and v.colors.count(c) == 1):
 		v.colors = COLORS
 	next_background()
+
+
+## A random number that lets a phone take its own place again after its line dropped.
+func phone_id() -> String:
+	if v.phone == "":
+		put("phone", Crypto.new().generate_random_bytes(12).hex_encode())
+	return v.phone
 
 
 ## Gives player `i` a colour. If someone else has it, the two swap, so no two are ever the same.

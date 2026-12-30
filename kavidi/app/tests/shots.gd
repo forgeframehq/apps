@@ -17,7 +17,7 @@ func _ready() -> void:
 	main = load("res://main.tscn").instantiate()
 	add_child(main)
 	await _settle()
-	for n in ["title", "setup", "friends", "settings", "howto", "pause", "game", "way", "game5", "way5", "crowd", "win"]:
+	for n in ["title", "setup", "friends", "together", "join", "joining", "room", "guest", "lost", "left", "settings", "howto", "pause", "game", "way", "game5", "way5", "crowd", "win"]:
 		if only.size() and not n in only:
 			continue
 		await call("_go_" + n)
@@ -44,8 +44,56 @@ func _go_friends() -> void:
 	Prefs.v.players_friends = 4
 	Prefs.v.names = ["Wwwwwwwwwwwwww", "Lakshmi", "Muhammed Ashiq", "Jo"]
 	main.show_setup()
+func _go_together() -> void:
+	Net.leave()
+	Prefs.v.nick = "Lakshmi"
+	main.show_together()
+func _go_join() -> void:
+	main.show_join()
+	Net.nearby = {"a": {"name": "Wwwwwwwwwwwwww", "count": 3, "playing": false, "at": 1 << 40}, "b": {"name": "Jo", "count": 2, "playing": true, "at": 1 << 40}}
+	main._fill_nearby()
+func _go_joining() -> void:
+	main.show_join()
+	main._join("127.0.0.9")
+
+
+func _crowd_room() -> void:
+	Net.leave()
+	Net.test_address = "10.200.33.44"
+	Prefs.v.nick = "Wwwwwwwwwwwwww"
+	Net.host()
+	for m in [["Lakshmi", "blue"], ["Muhammed Ashi", "green"], ["Jo", "purple"]]:
+		Net.members.append({"n": Net.members.size(), "name": m[0], "color": m[1], "on": true})
+func _go_room() -> void:
+	_crowd_room()
+	main.show_room()
+func _go_guest() -> void:
+	_crowd_room()
+	Net.hosting = false
+	Net.me = 2
+	main.show_room()
+	await _settle()
+	Net.hosting = true
+
+
+func _go_lost() -> void:
+	_crowd_room()
+	Net.start()
+	await get_tree().create_timer(0.6).timeout
+	main._screen._on_link(false)
+func _go_left() -> void:
+	_crowd_room()
+	Net.start()
+	await get_tree().create_timer(0.6).timeout
+	Net.members[2].on = false
+	Net.room_changed.emit()
+	await get_tree().create_timer(0.2).timeout
+
+
 func _go_settings() -> void: main.show_settings()
-func _go_howto() -> void: main.show_howto()
+func _go_howto() -> void:
+	Net.leave()
+	main.show_howto()
 
 
 func _game(places: Array, turn := 0, side := 7) -> Rules:

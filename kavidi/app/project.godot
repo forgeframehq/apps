@@ -19,6 +19,7 @@ config/quit_on_go_back=false
 
 Prefs="*res://scripts/prefs.gd"
 Sfx="*res://scripts/sfx.gd"
+Net="*res://scripts/net.gd"
 
 [display]
 
