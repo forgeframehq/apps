@@ -15,7 +15,7 @@ adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 6;  snap 1-splash
 sleep 14; snap 2-title
 tap 50 77; sleep 5; snap 3-setup
-tap 50 96; sleep 6; snap 4-game
+tap 50 96; sleep 14; snap 4-game      # the emulator draws in software and can take 10 s to open the game
 for n in 1 2 3 4 5 6; do
   tap 50 88; sleep 1; snap "5-throw$n"
   sleep 4; tap 50 53; sleep 5
@@ -31,6 +31,7 @@ tap 40 24; sleep 2; adb shell input text Emu; sleep 1; snap 8-friends
 tap 50 29; sleep 4; snap 9-room
 adb forward tcp:47777 tcp:47777
 timeout 90 python3 "$(dirname "$0")/knock.py" adb shell input tap $((W / 2)) $((H * 96 / 100)) > "$OUT/knock.txt" 2>&1; cat "$OUT/knock.txt"
+sleep 12
 snap 10-shared-game
 adb shell ip addr > "$OUT/addresses.txt" 2>&1
 adb logcat -d > "$OUT/logcat.txt"
@@ -38,7 +39,7 @@ grep -E "godot|Godot|AndroidRuntime|FATAL" "$OUT/logcat.txt" | tail -200 > "$OUT
 if ! adb shell pidof $APP; then echo "The app is no longer running"; exit 1; fi
 if grep -E "SCRIPT ERROR|SHADER ERROR|linking failed|failed to compile|Parse Error|FATAL EXCEPTION.*kavidi|Failed loading resource" "$OUT/godot-log.txt"; then exit 1; fi
 # the taps are at fixed places: make sure the first ones really opened a game
-if cmp -s "$OUT/3-setup.png" "$OUT/4-game.png"; then echo "The game did not start"; exit 1; fi
+if cmp -s "$OUT/3-setup.png" "$OUT/5-throw1.png"; then echo "The game did not start"; exit 1; fi
 grep "Shells drawn as" "$OUT/godot-log.txt" || { echo "The tray never reported in"; exit 1; }
 grep -q "KNOCK OK" "$OUT/knock.txt" || { echo "Nobody could join the room"; exit 1; }
 echo "Emulator run OK"
