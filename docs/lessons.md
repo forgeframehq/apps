@@ -154,6 +154,12 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 - **Do not publish what failed.** The APK used to be attached to the download link whether or not the walk-through passed. Now a third job needs both the build and the walk-through, so a broken build cannot replace the one Sudhi has. Six of the eight builds this day failed the walk-through; none reached him.
 - **An emulator run can fail for the emulator's own reasons.** One run "failed at step 1" with the app open and working behind Android's "Pixel Launcher isn't responding" box. The screenshot showed it in a second. The test now dismisses that box, and the script sets `hide_error_dialogs`.
 
+## 2026-12-26 — Vanta Home (launcher)
+
+- **Android 11+ hides other home apps unless `<queries>` asks for `CATEGORY_HOME`.** Without it, `resolveActivity(HOME)` returns your own app and it believes it is already the default. Ask `RoleManager.isRoleHeld(ROLE_HOME)`.
+- **Tablets keep Android's taskbar on top of a third-party launcher** (seen on API 33). Hide `navigationBars()` in `onWindowFocusChanged`.
+- **An empty file makes `gh release upload folder/*` fail as a whole**, which loses the test notes. Delete empty files first.
+- **Set the emulator to the real device's screen** with `wm size` and `wm density`; no tablet profile is needed.
 
 ## Kavidi (Godot 4.8)
 
@@ -161,3 +167,6 @@ Newest first. One entry per thing that cost real time. Say what happened, why, a
 - **A smoke test must fail on "Program linking failed" too,** and must check that its fixed-place taps opened the screen they were meant to. The first run was green with an invisible throw and no throw made.
 - **An empty 3D view gives no error.** `shells.gd` looks once at what the tray's `SubViewport` drew; if it is blank it tries again without MSAA, then falls back to pictures of the shells that follow the same recorded throw. The log says which ("Shells drawn as"). On the emulator 4x MSAA with a transparent background was what came out blank; without it the shells drew, but solid black under the engine's own lights and sky, so `shell.gdshader` works out its own light.
 - **Three clean photo-like views (back, mouth, side) of a simple object are enough for a model:** outline and mouth measured from the pictures, colours baked from them (`kavidi/art/cowrie.py`). Clearer in play than the Meshy version, which put speckles on the mouth side.
+- **A relay loses whatever is said while one side's line is down.** When the host of an online room came back, every phone was waiting for a message that had been dropped, and the game froze. After any reconnect the host now sends the whole game again. The three-phone test (`kavidi/app/tests/net.sh`) cuts the lines on purpose; keep it doing so.
+- **The CI emulator can take 10 seconds to open a screen.** Compare pictures taken well after a tap.
+- **`*.workers.dev` cannot be reached from a session,** so a live Worker can only be checked from GitHub Actions. Supabase and Railway addresses are blocked on Jio in India; do not build on them.

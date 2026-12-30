@@ -253,6 +253,13 @@ func _from_relay(text: String) -> void:
 			online = true
 			code = _relay_code
 			_tell_room()
+			return
+		# our line was away: whatever was said meanwhile is lost, so show these guests the present
+		for p in _peers:
+			if p.ws is Relayed and p.n >= 0:
+				_send(p.ws, _room_message(p.n))
+				if _table:
+					_send(p.ws, _game_message())
 		return
 	var at := 0
 	while at < 9 and text.substr(at, 1).is_valid_int():
