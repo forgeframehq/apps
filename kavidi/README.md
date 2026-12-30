@@ -33,4 +33,11 @@ gets the same upright column in the middle with the background filling the sides
 
 ## Several phones
 
-Phones on one Wi-Fi play together without a server (`scripts/net.gd`). The host's phone listens on TCP 47777 (WebSocket, JSON) and throws the shells, checks every move and plays for anyone who is away. The room code is the host's Wi-Fi address in consonants, 4 letters for 192.168.x.x and 6 for 10.x or 172.16-31.x, so joining by code needs no lookup. Rooms are also announced by UDP broadcast on 47778 for the list on the join page. Phones must have the same `Net.VERSION`: raise it whenever the messages or the rules change.
+The phone that makes a room runs the game (`app/scripts/net.gd`): it throws the shells, checks every move and plays for anyone who is away. The others reach it in one of two ways, with the same JSON messages:
+
+- **Same Wi-Fi:** straight to TCP 47777 on the host's phone (WebSocket). Rooms are announced by UDP broadcast on 47778 for the list on the join page. Without internet the room code is the host's Wi-Fi address in consonants, 4 letters for 192.168.x.x and 6 for 10.x or 172.16-31.x.
+- **Anywhere:** through `server/`, a small Cloudflare Worker with one Durable Object per room that only passes messages on. These codes have 5 letters. It stores nothing but the room's owner key, for a day at most, and stays inside Cloudflare's free plan (a room uses roughly 300 of the 100,000 free requests a day per hour).
+
+Phones must have the same `Net.VERSION`: raise it whenever the messages or the rules change.
+
+Test the server with `cd server && npm ci && npx wrangler dev`, then `node test.mjs` and `app/tests/net.sh godot 5 blitz online`.

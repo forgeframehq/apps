@@ -5,6 +5,7 @@ extends Control
 const COL_W := 1080.0
 const MIN_H := 1860.0
 
+const GET_IT := "https://github.com/forgeframehq/apps/releases/download/kavidi-latest/Kavidi.apk"
 const RULES := [
 	["Aim", "Bring your pieces from the START square in your colour, round the board and into HOME in the middle. First side home wins."],
 	["Throw the cowries", "Tap the button, or hold it to shake and let go to throw. Count the shells that land mouth up."],
@@ -185,8 +186,10 @@ func show_title() -> void:
 	fr.pressed.connect(show_together)
 	col.add_child(fr)
 	if saved.is_empty():
-		var on := _menu_button("Online: coming soon", "globe", false)
-		on.disabled = true
+		var on := _menu_button("Join a room", "globe", false)
+		on.pressed.connect(func():
+			if Prefs.v.nick: show_join()
+			else: show_together())
 		col.add_child(on)
 	var need := 3 * 128 + 2 * 26.0
 	_place(c, col, Rect2(110, h - 178 - need, 860, need))
@@ -393,7 +396,7 @@ func show_together() -> void:
 	Net.listen(false)
 	var col := _scroll_page("together", "Play with Friends", show_title)
 	var a := _section(col, "Each on their own phone")
-	a.add_child(UI.para("2 to 4 phones on the same Wi-Fi. One makes a room, the others join it.", 36))
+	a.add_child(UI.para("2 to 4 phones, anywhere with internet or on one Wi-Fi. One makes a room, the others join with its code.", 36))
 	var me := _edit(Prefs.v.nick, "Your name")
 	me.text_changed.connect(func(t): Prefs.put("nick", Net.clean_name(t)))
 	a.add_child(me)
@@ -405,9 +408,8 @@ func show_together() -> void:
 			then.call()
 	var make := UI.pill("Make a room")
 	make.pressed.connect(go.bind(func():
-		var why: String = Net.host()
-		if why: _tell("No room yet", why)
-		else: show_room()))
+		Net.host()
+		show_room()))
 	a.add_child(make)
 	var join := UI.pill("Join a room", false)
 	join.pressed.connect(go.bind(show_join))
@@ -442,7 +444,7 @@ func show_join() -> void:
 	var try := func():
 		var to: String = Net.address_of(e.text)
 		if to: _join(to)
-		else: _tell("Check the code", "That is not a room code. It is the 4 or 6 letters shown on the phone that made the room.")
+		else: _tell("Check the code", "That is not a room code. It is the letters shown on the phone that made the room.")
 	go.pressed.connect(try)
 	e.text_submitted.connect(func(_t): try.call())
 	b.add_child(go)
@@ -478,12 +480,29 @@ func show_room() -> void:
 	var t := UI.label("Room code", 38, Color(UI.CREAM, 0.8))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(t)
-	var c := UI.label(" ".join(Net.code.split("")), 130, UI.GOLD, "head")
+	var c := UI.label(" ".join(Net.code.split("")) if Net.code else ". . .", 130, UI.GOLD, "head")
 	c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(c)
-	var h := UI.para("On the other phones: Play with Friends, Join a room. Same Wi-Fi, same version of Kavidi.", 32, Color(UI.CREAM, 0.8))
+	var help := "Opening the room..."
+	if Net.online:
+		help = "Friends anywhere can join: Play with Friends, Join a room, then this code."
+	elif Net.code:
+		help = "No internet just now: phones on the same Wi-Fi can join with this code."
+	var h := UI.para(help, 32, Color(UI.CREAM, 0.8))
 	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(h)
+	if Net.online:
+		var share := UI.row(20)
+		var wa := UI.pill("WhatsApp", false, 42)
+		wa.pressed.connect(func(): OS.shell_open("https://wa.me/?text=" + _invitation().uri_encode()))
+		var cp := UI.pill("Copy invite", false, 42)
+		cp.pressed.connect(func():
+			DisplayServer.clipboard_set(_invitation())
+			cp.text = "Copied")
+		for b in [wa, cp]:
+			b.size_flags_horizontal = SIZE_EXPAND_FILL
+			share.add_child(b)
+		top.add_child(share)
 
 	var who := _section(col, "Players: %d of 4" % Net.members.size())
 	var mine := ""
@@ -533,6 +552,10 @@ func show_room() -> void:
 		start.add_theme_font_size_override("font_size", 50)
 	start.pressed.connect(Net.start)
 	_place(_screen, start, Rect2(80, _stage.size.y - 158, 920, 128))
+
+
+func _invitation() -> String:
+	return "Play Kavidi with me! Open Kavidi, tap Play with Friends, then Join a room, and type %s\n\nGet the game (Android): %s" % [Net.code, GET_IT]
 
 
 func _on_room_changed() -> void:

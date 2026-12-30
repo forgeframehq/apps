@@ -61,7 +61,10 @@ func _crowd_room() -> void:
 	Net.leave()
 	Net.test_address = "10.200.33.44"
 	Prefs.v.nick = "Wwwwwwwwwwwwww"
+	Net.server = "ws://127.0.0.1:9"
 	Net.host()
+	Net.code = "HBQFM"
+	Net.online = true
 	for m in [["Lakshmi", "blue"], ["Muhammed Ashi", "green"], ["Jo", "purple"]]:
 		Net.members.append({"n": Net.members.size(), "name": m[0], "color": m[1], "on": true})
 func _go_room() -> void:

@@ -1,6 +1,6 @@
 extends Node
 ## Several phones playing one game through the real screens. Each copy of this scene is one phone:
-##   godot --headless --path app res://tests/net.tscn -- --nosplash host COUNT BOARD [blitz]
+##   godot --headless --path app res://tests/net.tscn -- --nosplash host COUNT BOARD [blitz] [online]
 ##   godot ... -- --nosplash join ADDRESS|CODE NAME [drop]      drop: loses its line twice and comes back
 ## tests/net.sh starts a host and its guests and compares what they saw.
 
@@ -26,13 +26,16 @@ func _ready() -> void:
 	if a[1] == "host":
 		Prefs.v.nick = "Host"
 		Prefs.v.board_size = int(a[3])
-		Prefs.v.blitz = a.size() > 4 and a[4] == "blitz"
+		Prefs.v.blitz = a.has("blitz")
 		Net.test_address = "192.168.1.5"
-		var why: String = Net.host()
-		if why:
-			_fail("cannot host: " + why)
-			return _end()
+		if a.has("online"):
+			Net.server = "ws://127.0.0.1:8787"
+		else:
+			Net.server = "ws://127.0.0.1:9"
+		Net.host()
 		main.show_room()
+		while Net.code == "":
+			await get_tree().process_frame
 		print("CODE ", Net.code, " ", Net.wifi_address())
 		while Net.members.size() < int(a[2]):
 			await get_tree().process_frame
@@ -40,6 +43,7 @@ func _ready() -> void:
 		main._screen.get_child(-1).pressed.emit()      # Start Game
 	else:
 		Prefs.v.nick = a[3]
+		Net.server = "ws://127.0.0.1:8787"
 		main.show_join()
 		main._join(a[2] if "." in a[2] else Net.address_of(a[2]))
 	while main._name != "game":
@@ -101,6 +105,9 @@ func _play() -> void:
 				Net._ws = WebSocketPeer.new()
 				await _frames(3)
 				continue
+			if a.has("online") and throws in [6, 20]:
+				drops += 1
+				Net._relay.close(-1)          # the room's own line to the server goes too; the guests must not notice much
 			g._press()
 			g._release()
 		elif g._board._options.size() > 1 and g.player(g.rules.seat()).get("mine", false):

@@ -1,6 +1,7 @@
 extends Node
-## Playing together on different phones over the same Wi-Fi. One phone hosts the room: it throws the shells,
-## checks every move and tells the others. No server and no account.
+## Playing together on different phones. One phone hosts the room: it throws the shells, checks every move and
+## tells the others. Phones on its Wi-Fi reach it directly; phones anywhere else meet it at SERVER, which only
+## passes the messages on (kavidi/server). No account.
 ##
 ## Phones talk in small JSON messages over a WebSocket. The host's own screen gets the same messages through
 ## the same queue, so every phone plays a game the same way.
@@ -15,6 +16,7 @@ signal link_changed(ok: bool)      # the host can or cannot be reached just now
 signal nearby_changed
 signal game_missed                 # our line was away until after the end of the game
 
+const SERVER := "wss://kavidi.forgeframehq.workers.dev"
 const VERSION := 1                 # phones with different numbers cannot play together
 const PORT := 47777
 const FIND_PORT := 47778
@@ -26,13 +28,23 @@ var in_room := false
 var hosting := false
 var playing := false               # this phone has a game from the room open
 var me := 0                        # our member number
-var code := ""
+var code := ""                     # "" while the host is still finding out whether it has internet
+var online := false                # the code works from anywhere, not only on this Wi-Fi
 var members: Array = []            # [{n, name, color, on}] in seat order; 0 is the host
 var board_size := 5
 var blitz := false
 var nearby := {}                   # address -> {name, code, count, playing, at}
 
 var test_address := ""             # tests run on computers that may have no Wi-Fi
+
+var server := SERVER
+
+var _relay: WebSocketPeer          # host: the line to SERVER
+var _relay_code := ""
+var _relay_key := ""
+var _relay_try := 0
+var _relay_up := false
+var _made := 0                     # when the room was opened
 
 var _queue: Array[Dictionary] = [] # throws and moves this phone still has to show
 var _peers := []                   # host: [{ws, n (-1 until hello), heard, since}]
@@ -45,6 +57,7 @@ var _shout: PacketPeerUDP          # host tells the network about the room
 var _ears: PacketPeerUDP           # the join page listens for rooms
 var _awake := 1.0
 var _tick := 0.0
+var _beat := 0
 var _auto := 0.0
 var _ws: WebSocketPeer             # joined: the line to the host
 var _addr := ""
@@ -98,9 +111,11 @@ static func code_for(ip: String) -> String:
 	return "" if v < 0 else _spell(v * 4 + _check(v, 4), 6)
 
 
-## The address behind a code, or "" if it is not one.
+## What to join for a code: a Wi-Fi address, the code itself for an online room, or "" if it is no code.
 static func address_of(text: String) -> String:
 	var t := text.strip_edges().to_upper()
+	if t.length() == 5 and Array(t.split("")).all(func(c): return c in LETTERS):
+		return t       # an online room is reached by its code
 	if not t.length() in [4, 6]:
 		return ""
 	var many := int(pow(LETTERS.length(), t.length()))
@@ -170,27 +185,122 @@ func wifi_address() -> String:
 
 # --- hosting --------------------------------------------------------------
 
-## Opens a room on this phone. Returns "" or what went wrong.
-func host() -> String:
+## Opens a room on this phone, for its Wi-Fi and (if there is internet) for everywhere.
+func host() -> void:
 	leave()
-	var ip := wifi_address()
-	if ip == "":
-		return "Connect this phone to your Wi-Fi first."
-	_server = TCPServer.new()
-	if _server.listen(PORT) != OK:
-		_server = null
-		return "The room could not be opened. Close Kavidi, open it again and retry."
-	code = code_for(ip)
-	_addr = ip
 	hosting = true
 	in_room = true
 	me = 0
 	board_size = Prefs.v.board_size
 	blitz = Prefs.v.blitz
 	members = [{"n": 0, "name": my_name(), "color": Prefs.v.colors[0], "on": true}]
-	_shout = PacketPeerUDP.new()
-	_shout.set_broadcast_enabled(true)
-	return ""
+	_made = _ms()
+	_addr = wifi_address()
+	if _addr:
+		_server = TCPServer.new()
+		if _server.listen(PORT) != OK:
+			_server = null
+			_addr = ""
+	if _addr:
+		_shout = PacketPeerUDP.new()
+		_shout.set_broadcast_enabled(true)
+	_relay_code = ""
+	_open_relay()
+
+
+func _open_relay() -> void:
+	if _relay_code == "":
+		for i in 5:
+			_relay_code += LETTERS[randi() % LETTERS.length()]
+		_relay_key = Crypto.new().generate_random_bytes(12).hex_encode()
+	_relay = WebSocketPeer.new()
+	_relay_try = _ms()
+	_relay_up = false
+	_relay.connect_to_url("%s/room/%s?key=%s" % [server, _relay_code, _relay_key])
+
+
+## Keeps the line to the server, and turns what comes along it into guests like those on the Wi-Fi.
+func _relay_tick() -> void:
+	_relay.poll()
+	var st := _relay.get_ready_state()
+	if st == WebSocketPeer.STATE_OPEN:
+		if not _relay_up:
+			_relay_up = true
+			_relay.set_no_delay(true)
+		while _relay.get_available_packet_count() > 0:
+			_from_relay(_relay.get_packet().get_string_from_utf8())
+	elif _ms() - _relay_try > (3000 if st == WebSocketPeer.STATE_CLOSED else 12000):
+		if not online and _relay.get_close_code() == 4009:
+			_relay_code = ""       # another room has this code
+		_open_relay()
+	if code == "" and _ms() - _made > 7000:
+		code = code_for(_addr)     # no internet: this Wi-Fi only
+		if code == "":
+			_quit("This phone has no internet and no Wi-Fi. Connect it and try again.")
+		else:
+			_tell_room()
+
+
+func _from_relay(text: String) -> void:
+	if text.begins_with("="):
+		var there := text.substr(1).split(",", false)
+		for p in _peers:
+			if p.ws is Relayed and not str(p.ws.n) in there:
+				p.ws.state = WebSocketPeer.STATE_CLOSED
+		for n in there:
+			_relay_guest(int(n))
+		if not online:
+			online = true
+			code = _relay_code
+			_tell_room()
+		return
+	var at := 0
+	while at < 9 and text.substr(at, 1).is_valid_int():
+		at += 1
+	if at == 0:
+		return
+	var n := int(text.left(at))
+	match text.substr(at, 1):
+		"+":
+			_relay_guest(n)
+		"-":
+			_relay_guest(n).state = WebSocketPeer.STATE_CLOSED
+		"|":
+			_relay_guest(n).inbox.append(text.substr(at + 1).to_utf8_buffer())
+
+
+func _relay_guest(n: int) -> Relayed:
+	for p in _peers:
+		if p.ws is Relayed and p.ws.n == n:
+			return p.ws
+	var r := Relayed.new()
+	r.n = n
+	r.line = _relay_send
+	_peers.append({"ws": r, "n": -1, "heard": _ms()})
+	return r
+
+
+func _relay_send(text: String) -> void:
+	if _relay and _relay.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_relay.send_text(text)
+
+
+## A guest who comes through the server, looking like a WebSocketPeer to the rest of the host's code.
+class Relayed:
+	var n := 0
+	var line: Callable
+	var inbox: Array[PackedByteArray] = []
+	var state := WebSocketPeer.STATE_OPEN
+
+	func poll() -> void: pass
+	func get_ready_state() -> int: return state
+	func get_available_packet_count() -> int: return inbox.size()
+	func get_packet() -> PackedByteArray: return inbox.pop_front()
+	func send_text(t: String) -> void: line.call("%d|%s" % [n, t])
+	func close() -> void:
+		if state == WebSocketPeer.STATE_OPEN:
+			line.call("%d-" % n)
+		state = WebSocketPeer.STATE_CLOSED
 
 
 func set_game(side: int, quick: bool) -> void:
@@ -230,7 +340,7 @@ func _tell_room() -> void:
 
 
 func _room_message(n: int) -> Dictionary:
-	return {"t": "room", "you": n, "members": members, "size": board_size, "blitz": blitz, "code": code,
+	return {"t": "room", "you": n, "members": members, "size": board_size, "blitz": blitz, "code": code, "online": online,
 		"playing": _table != null and _table.rules.winner < 0}
 
 
@@ -244,7 +354,7 @@ func _everyone(m: Dictionary) -> void:
 
 
 func _host_tick(delta: float) -> void:
-	while _server.is_connection_available():
+	while _server and _server.is_connection_available():
 		var ws := WebSocketPeer.new()
 		var line := _server.take_connection()
 		line.set_no_delay(true)
@@ -268,10 +378,12 @@ func _host_tick(delta: float) -> void:
 	_tick -= delta
 	if _tick <= 0:
 		_tick = 1.0
+		_beat += 1
 		for p in _peers:
-			if p.n >= 0:
+			if p.n >= 0 and (_beat % 4 == 0 or not p.ws is Relayed):    # the server counts messages, so fewer there
 				_send(p.ws, {"t": "ping"})
-		_announce()
+		if _shout:
+			_announce()
 	# the computer plays for a phone that is away, at about the pace the others watch
 	if _table and _table.rules.winner < 0 and not members[_table.seat_index()].on:
 		_auto += delta
@@ -286,7 +398,7 @@ func _host_tick(delta: float) -> void:
 
 
 func _announce() -> void:
-	var text := JSON.stringify({"kavidi": VERSION, "code": code, "name": my_name(), "count": members.size(), "playing": _table != null and _table.rules.winner < 0})
+	var text := JSON.stringify({"kavidi": VERSION, "ip": _addr, "code": code, "name": my_name(), "count": members.size(), "playing": _table != null and _table.rules.winner < 0})
 	for to in ["255.255.255.255", _addr.substr(0, _addr.rfind(".")) + ".255"]:
 		_shout.set_dest_address(to, FIND_PORT)
 		_shout.put_packet(text.to_utf8_buffer())
@@ -487,7 +599,7 @@ func _connect() -> void:
 	_hello = false
 	_trying = _ms()
 	_heard = _trying
-	_ws.connect_to_url("ws://%s:%d" % [_addr, PORT])
+	_ws.connect_to_url("ws://%s:%d" % [_addr, PORT] if "." in _addr else "%s/room/%s" % [server, _addr])
 
 
 func _join_tick() -> void:
@@ -506,8 +618,15 @@ func _join_tick() -> void:
 				_from_host(m)
 	if _ws == null:
 		return
-	var dead := st == WebSocketPeer.STATE_CLOSED or (st != WebSocketPeer.STATE_OPEN and now - _trying > 6000) or (st == WebSocketPeer.STATE_OPEN and now - _heard > 8000)
+	var far := not "." in _addr
+	var dead := st == WebSocketPeer.STATE_CLOSED or now - (_heard if st == WebSocketPeer.STATE_OPEN else _trying) > (15000 if far else 8000)
 	if not dead:
+		return
+	if far and st == WebSocketPeer.STATE_CLOSED and _ws.get_close_code() in [4003, 4004]:
+		_quit("That room is full." if _ws.get_close_code() == 4003 else "%s closed the room." % host_name() if _welcome else "There is no open room with that code.")
+		return
+	if not _welcome and far:
+		_quit("The room could not be reached. Check that this phone has internet.")
 		return
 	if not _welcome:
 		_quit("No room answered. Check that both phones are on the same Wi-Fi and the room is still open.")
@@ -536,6 +655,7 @@ func _from_host(m: Dictionary) -> void:
 			board_size = int(m.size)
 			blitz = m.blitz
 			code = str(m.code)
+			online = bool(m.get("online"))
 			room_changed.emit()
 			if was_lost:
 				link_changed.emit(true)
@@ -554,6 +674,8 @@ func _from_host(m: Dictionary) -> void:
 func _process(delta: float) -> void:
 	_awake += delta
 	if hosting:
+		_relay_tick()
+	if hosting:
 		_host_tick(delta)
 	elif _ws:
 		_join_tick()
@@ -568,8 +690,8 @@ func _listen_tick() -> void:
 		var m = JSON.parse_string(_ears.get_packet().get_string_from_utf8())
 		if not m is Dictionary or not m.has("kavidi"):
 			continue
-		var from := address_of(str(m.get("code")))
-		if from == "":
+		var from := str(m.get("ip", ""))
+		if not from.is_valid_ip_address():
 			from = _ears.get_packet_ip()
 		var row := {"name": clean_name(str(m.get("name"))), "code": str(m.get("code")).left(6), "count": int(m.get("count", 1)), "playing": bool(m.get("playing"))}
 		var old: Dictionary = nearby.get(from, {})
@@ -584,7 +706,7 @@ func _listen_tick() -> void:
 		nearby_changed.emit()
 
 
-func _send(ws: WebSocketPeer, m: Dictionary) -> void:
+func _send(ws, m: Dictionary) -> void:
 	if ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		ws.send_text(JSON.stringify(m))
 
@@ -660,6 +782,9 @@ func leave() -> void:
 		for p in _peers:
 			_send(p.ws, {"t": "end"})
 			p.ws.close()
+		_relay_send("end")
+		if _relay:
+			_relay.close()
 	elif _ws:
 		_send(_ws, {"t": "bye"})
 		_ws.close()
@@ -667,14 +792,16 @@ func leave() -> void:
 
 
 func _quit(why: String) -> void:
-	_ws.close()
+	if _ws:
+		_ws.close()
 	_clear()
 	closed.emit(why)
 
 
 func _clear() -> void:
-	if _peers.size() or _ws:
-		_farewell(_peers.map(func(p): return p.ws) + ([_ws] if _ws else []))
+	_farewell(_peers.map(func(p): return p.ws) + [_ws, _relay].filter(func(w): return w != null))
+	_relay = null
+	online = false
 	_peers = []
 	_ids = {}
 	_next_n = 1
