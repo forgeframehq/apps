@@ -27,8 +27,8 @@ adb shell am force-stop $APP
 adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 14
 tap 50 90; sleep 3
-tap 40 24; sleep 2; adb shell input text Emu; sleep 1; snap 8-friends
-tap 50 29; sleep 4; snap 9-room
+tap 40 26; sleep 2; adb shell input text Emu; sleep 1; snap 8-friends
+tap 50 32; sleep 12; snap 9-room      # without the server the room falls back to its Wi-Fi code after 7 s
 adb forward tcp:47777 tcp:47777
 timeout 90 python3 "$(dirname "$0")/knock.py" adb shell input tap $((W / 2)) $((H * 96 / 100)) > "$OUT/knock.txt" 2>&1; cat "$OUT/knock.txt"
 sleep 12
